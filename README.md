@@ -1,4 +1,4 @@
-# Projekt z optimalizace 2026 – tým *doplňte název*
+# Projekt z optimalizace 2026 – tým 9
 
 | Člen | Login |
 |---|---|
