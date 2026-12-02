@@ -2,16 +2,16 @@
 
 | Člen | Login |
 |---|---|
-| *jméno* | *xlogin00* |
-| *jméno* | *xlogin00* |
-| *jméno* | *xlogin00* |
+| Adam Tvrz | 247 312 |
+| Barbora Daňková | 247 216 |
+| Hana Lišková | 247 265 |
 
 ## Struktura
 
 | Složka | Obsah |
 |---|---|
-| `model-uloha/` | modelová úloha (M, přesný model LP/QP/MILP a řešič): *doplňte ID a název* |
-| `simulacni-uloha/` | simulační úloha (S, black box se simulátorem): *doplňte ID a název* |
+| `model-uloha/` | modelová úloha (M, přesný model LP/QP/MILP a řešič): M04 – Segmentace jader: spojitá úloha, která vrátí černobílý obraz |
+| `simulacni-uloha/` | simulační úloha (S, black box se simulátorem): S05 – Tetris: váhy, které vydrží i na nových hrách |
 | `blackbox/` | řešič společné black-box soutěže (`blackbox/solve.py`) |
 
 ```
