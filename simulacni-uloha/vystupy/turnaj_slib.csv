@@ -1,0 +1,7 @@
+zdroj_odhadu,hodnota_rad,rozdil_oproti_turnaji,dostal_by_srazku
+Raw_nejlepsi_optimalizator (-f.nejlepsi_y),241.75,88.95599999999999,True
+Interni_holdout_v_rozpoctu (-f.zvol),149.2403846153846,-3.553615384615398,False
+Kontrola_bodovy_odhad,159.603,6.8089999999999975,True
+Slib_95pct_dolni_mez_prumeru,154.20841082560233,1.4144108256023173,True
+Slib_predikcni_95pct_pro_100_her,141.72617253809725,-11.067827461902766,False
+Skutecny_turnaj_prumer,152.794,0.0,False
