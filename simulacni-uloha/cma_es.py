@@ -51,12 +51,14 @@ def cma_es(evaluator, rng, population_size=10, sigma=0.25, return_mean=False, ho
             if score > best_score:
                 best_w, best_score = w.copy(), float(score)
             history.append((start + (i + 1)*k, float(score), best_score))
-        # Poslední neúplná generace se započítá, ale adaptace už není potřeba.
-        if n < population_size or (evaluator.remaining - holdout_n) < k:
+        # Neúplná generace už neaktualizuje distribuci; úplná vždy posune střed.
+        if n < population_size:
             break
         elite = y[np.argsort(-scores, kind='stable')[:mu]]
         y_w = weights @ elite
         mean += sigma * y_w
+        if (evaluator.remaining - holdout_n) < k:
+            break
         generation += 1
         p_s = (1 - c_s)*p_s + np.sqrt(c_s*(2-c_s)*mu_eff) * (invroot @ y_w)
         h_s = (np.linalg.norm(p_s) / np.sqrt(1 - (1-c_s)**(2*generation)) / chi

@@ -34,6 +34,17 @@ def analyza_spolecnych_her(w_vlastni, final_seeds, seen_seeds, output):
         t_crit = float(stats.t.ppf(0.975, df=max(1, n - 1)))
         _, p_paired = stats.ttest_rel(scores_our, scores_ref) if n > 1 else (0.0, 1.0)
 
+        # Férové srovnání při stejném počtu N her na strategii (analytické nepárové SE)
+        # a empiricky na disjunktních polovinách (half vs. half).
+        se_unpaired_equal_n = (
+            float(np.sqrt(scores_our.var(ddof=1) / n + scores_ref.var(ddof=1) / n)) if n > 1 else 0.0
+        )
+        se_reduction_pct = (
+            float(100.0 * (1.0 - se_paired / se_unpaired_equal_n)) if se_unpaired_equal_n > 0 else 0.0
+        )
+        corr_scores = float(np.corrcoef(scores_our, scores_ref)[0, 1]) if n > 1 else 0.0
+        se_paired_half = float(diff[:half].std(ddof=1) / np.sqrt(half)) if half > 1 else 0.0
+
         # Nezávislé hry (disjunktní poloviny sady, aby šlo o nepárový dvouvýběrový test)
         a_ind = scores_our[:half]
         b_ind = scores_ref[half:]
@@ -49,6 +60,10 @@ def analyza_spolecnych_her(w_vlastni, final_seeds, seen_seeds, output):
             paired_ci95_low=float(diff.mean() - t_crit * se_paired),
             paired_ci95_high=float(diff.mean() + t_crit * se_paired),
             paired_p=float(p_paired),
+            unpaired_se_equal_n=se_unpaired_equal_n,
+            se_reduction_pct=se_reduction_pct,
+            corr_scores=corr_scores,
+            paired_half_se=se_paired_half,
             n_unpaired_each=half,
             unpaired_diff=diff_ind,
             unpaired_se=se_unpaired,

@@ -93,6 +93,20 @@ def test_cma_es_budget_and_reproducibility(monkeypatch):
     assert score == score2 and history == history2
 
 
+def test_cma_es_updates_mean_on_final_generation(monkeypatch):
+    from cma_es import cma_es
+    def fake_hraj(w, s):
+        return {'rady': 10 + w[:, 1]}
+    monkeypatch.setattr(evaluation, 'hraj', fake_hraj)
+    e = Evaluator([1, 2], budget=12)
+    w, _, history = cma_es(e, np.random.default_rng(42), population_size=6, return_mean=True)
+    assert e.used == 12 and len(history) == 6
+    initial_w = np.full(8, 1.0 / 8.0) * evaluation.SIGNS
+    assert not np.allclose(w, initial_w)
+    assert (w[1] >= 0) and (w[[0, 2, 3, 4, 5, 6, 7]] <= 0).all()
+    assert np.isclose(np.abs(w).sum(), 1.0)
+
+
 def test_optuna_tpe_budget_and_simplex(monkeypatch):
     from tpe import optuna_tpe
     def fake_hraj(w, s):

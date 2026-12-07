@@ -11,8 +11,8 @@
     -0.12256611977461337
   ],
   "holdout_mean": 136.94,
-  "best_multirun_name": "CMA-ES, k=10, běh 10",
-  "best_multirun_selection_mean": 168.21,
+  "best_multirun_name": "CMA-ES, k=10, běh 3",
+  "best_multirun_selection_mean": 174.86333333333334,
   "name": "Vlastní vybrané váhy",
   "n": 1000,
   "mean": 147.605,
