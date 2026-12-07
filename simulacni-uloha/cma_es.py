@@ -1,5 +1,6 @@
-"""CMA-ES s plnou kovarianční maticí a odrazem na hranicích [0,1]."""
+"""CMA-ES s plnou kovarianční maticí, odrazem na [0,1] a projekcí na simplex."""
 import numpy as np
+from evaluation import SIGNS, to_simplex
 
 
 def reflect_unit(x):
@@ -7,15 +8,14 @@ def reflect_unit(x):
     return 1.0 - np.abs(np.mod(x, 2.0) - 1.0)
 
 
-def cma_es(evaluator, rng, population_size=10, sigma=0.3):
+def cma_es(evaluator, rng, population_size=10, sigma=0.25, return_mean=False, holdout_seeds=None):
     if population_size < 2 or not np.isfinite(sigma) or sigma <= 0:
         raise ValueError('Neplatné nastavení CMA-ES.')
     k = len(evaluator.seeds)
     if evaluator.remaining < k:
         raise ValueError('Nedostatečný rozpočet.')
     d = 8
-    signs = np.array([-1, 1, -1, -1, -1, -1, -1, -1])
-    mean = np.full(d, 0.5)
+    mean = np.full(d, 1.0 / d)
     C = np.eye(d)
     p_c = np.zeros(d)
     p_s = np.zeros(d)
@@ -32,8 +32,9 @@ def cma_es(evaluator, rng, population_size=10, sigma=0.3):
     best_w, best_score = None, -np.inf
     history = []
     generation = 0
-    while evaluator.remaining >= k:
-        n = min(population_size, evaluator.remaining // k)
+    holdout_n = len(holdout_seeds) if holdout_seeds is not None else 0
+    while evaluator.remaining - holdout_n >= k:
+        n = min(population_size, (evaluator.remaining - holdout_n) // k)
         # Symetrická pozitivně definitní kovariance (numerická ochrana).
         eig, B = np.linalg.eigh((C + C.T) / 2)
         eig = np.maximum(eig, 1e-12)
@@ -42,8 +43,8 @@ def cma_es(evaluator, rng, population_size=10, sigma=0.3):
         C = (B * eig) @ B.T
         y = rng.normal(size=(n, d)) @ root.T
         x = mean + sigma * y
-        # Hranice řešíme odrazem; adaptace probíhá v původním latentním prostoru.
-        candidates = reflect_unit(x) * signs
+        # Hranice řešíme odrazem a projekcí na simplex; adaptace probíhá v latentním prostoru.
+        candidates = to_simplex(reflect_unit(x)) * SIGNS
         start = evaluator.used
         scores = evaluator.evaluate(candidates)
         for i, (w, score) in enumerate(zip(candidates, scores)):
@@ -51,7 +52,7 @@ def cma_es(evaluator, rng, population_size=10, sigma=0.3):
                 best_w, best_score = w.copy(), float(score)
             history.append((start + (i + 1)*k, float(score), best_score))
         # Poslední neúplná generace se započítá, ale adaptace už není potřeba.
-        if n < population_size or evaluator.remaining < k:
+        if n < population_size or (evaluator.remaining - holdout_n) < k:
             break
         elite = y[np.argsort(-scores, kind='stable')[:mu]]
         y_w = weights @ elite
@@ -65,4 +66,11 @@ def cma_es(evaluator, rng, population_size=10, sigma=0.3):
         C = ((1-c1-c_mu)*C + c1*(np.outer(p_c,p_c)
              + (1-float(h_s))*c_c*(2-c_c)*C) + c_mu*rank_mu)
         sigma *= np.exp((c_s/damping)*(np.linalg.norm(p_s)/chi - 1))
+    if return_mean:
+        mean_weights = to_simplex(reflect_unit(mean)) * SIGNS
+        if holdout_seeds is not None and len(holdout_seeds) <= evaluator.remaining:
+            mean_score = float(evaluator.evaluate(mean_weights, seeds_override=holdout_seeds)[0])
+        else:
+            mean_score = best_score
+        return mean_weights, mean_score, history
     return best_w, best_score, history

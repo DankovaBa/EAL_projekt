@@ -64,8 +64,22 @@ def vector(row):
     return np.array([float(row[f'w{i}']) for i in range(8)])
 
 
+def vyber_median_jedneho_behu(rows):
+    """Pravidlo šablony `vyber`: vybere konfiguraci s nejvyšším mediánem
+    interního holdoutu `train_mean` a vrátí její mediánový běh (bez kontroly)."""
+    skupiny = {}
+    for r in rows:
+        k = int(r['games_per_candidate'])
+        if k > 0 and r['train_mean'] != '':
+            skupiny.setdefault((r['method'], k), []).append(r)
+    nej = max(skupiny.values(), key=lambda g: float(np.median([float(r['train_mean']) for r in g])))
+    kandidati = sorted(nej, key=lambda r: float(r['train_mean']))
+    return kandidati[(len(kandidati) - 1) // 2]
+
+
 def finish(output, quick=False, seed=20261202, budget=1000):
-    from reseni import write_csv
+    from reseni import kontrola, write_csv
+    from rozsireni import spust_rozsireni
     import matplotlib
     matplotlib.use('Agg')
     import matplotlib.pyplot as plt
@@ -120,18 +134,29 @@ def finish(output, quick=False, seed=20261202, budget=1000):
         rank.append(dict(name=name,selection_mean=float(scores.mean()),**{f'w{i}':x for i,x in enumerate(w)}))
     rank.sort(key=lambda r:r['selection_mean'],reverse=True)
     write_csv(output/'final_selection.csv',rank)
-    selected=rank[0]; w=vector(selected)
+    median_row = vyber_median_jedneho_behu(original)
+    w = vector(median_row)
+    selected_name = f"{median_row['method']}, k={median_row['games_per_candidate']}, běh {median_row['run']} (medián dle holdoutu)"
     final_rows=[]; raw=[]
     for name,weights in [('Vlastní vybrané váhy',w),('Dellacherie',DELLACHERIE),('BCTS',BCTS)]:
         scores=test_scores(weights,np.r_[seen,selection],final)
         mean=float(scores.mean()); sd=float(scores.std(ddof=1)); se=sd/np.sqrt(nfinal)
         lower=max(0.,mean-1.645*se)
-        final_rows.append(dict(name=name,n=nfinal,mean=mean,sd=sd,se=se,lower95_normal=lower,estimate=int(np.floor(lower))))
+        pred_100=max(0.,mean-1.645*sd*np.sqrt(1.0/nfinal+1.0/100.0))
+        final_rows.append(dict(name=name,n=nfinal,mean=mean,sd=sd,se=se,lower95_normal=lower,pred95_100games=pred_100,estimate=int(np.floor(lower))))
         raw.extend(dict(name=name,seed=int(s),lines=int(x)) for s,x in zip(final,scores))
     write_csv(output/'final_results.csv',final_rows); write_csv(output/'final_games.csv',raw)
     np.savez(output/'final_seeds.npz',extension=seq[:runs*block_size].reshape(runs,block_size),selection=selection,final=final,master_seed=seed)
-    result=dict(selected=selected['name'],weights=w.tolist(),selection_mean=selected['selection_mean'],**final_rows[0])
+    result=dict(selected=selected_name,weights=w.tolist(),holdout_mean=float(median_row['train_mean']),
+                best_multirun_name=rank[0]['name'],best_multirun_selection_mean=rank[0]['selection_mean'],**final_rows[0])
     (output/'poradatel.json').write_text(json.dumps(result,ensure_ascii=False,indent=2),encoding='utf-8')
+    k_info = kontrola(w, n_her=20 if quick else 500)
+    (output/'reseni.json').write_text(json.dumps(dict(
+        reseni=w.tolist(), metoda=median_row['method'], beh=int(median_row['run']),
+        games_per_candidate=int(median_row['games_per_candidate']), rozpocet=budget,
+        kontrola=k_info, slib_lcb95=final_rows[0]['lower95_normal'], slib_predikce_100=final_rows[0]['pred95_100games'],
+    ), ensure_ascii=False, indent=2), encoding='utf-8')
+    spust_rozsireni(w, np.r_[seen, selection], final, output, quick=quick)
     print(json.dumps(result,ensure_ascii=False,indent=2),flush=True)
     return result
 

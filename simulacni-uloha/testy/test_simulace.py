@@ -1,25 +1,16 @@
-"""Testy simulační úlohy. Spuštění z kořene repozitáře: uv run pytest simulacni-uloha
+"""Testy simulační úlohy S05 podle šablony projektu.
 
-Test načte uložené řešení (``nacti`` z ``reseni.py``, výchozí soubor
-``vystupy/reseni.json``), znovu ho ověří funkcí ``kontrola`` (simulátor,
-kontrolní seedy) a zkontroluje přípustnost: uloženým číslům se nevěří.
-Dokud ve složce není ``simulator.py`` nebo uložené řešení, test se přeskočí.
-
-Doplňte aspoň jeden test, který odhalí chybné řešení (řešení mimo meze
-nebo porušující omezení musí ``kontrola`` označit jako nepřípustné).
-Dokud ho nedoplníte, ``test_chybne_reseni`` se hlásí jako přeskočený.
-
-Složka se jmenuje ``simulacni-uloha`` (s pomlčkou), takže ji nejde importovat
-jako balík; ``reseni.py`` se proto načítá ze souboru funkcí ``nacti_reseni``.
+Spuštění z kořene repozitáře: uv run pytest simulacni-uloha
 """
 
 import importlib.util
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 ULOHA = Path(__file__).resolve().parents[1]
-RTOL = 1e-6  # kontrola je deterministická; u zašuměné zvětšete podle zadání
+RTOL = 1e-6
 
 
 def nacti_reseni():
@@ -50,10 +41,26 @@ def test_ulozene_reseni_sedi_a_je_pripustne(uloha):
     assert znovu["poruseni"] <= reseni.TOL, "uložené řešení není přípustné"
     assert znovu["hodnota"] == pytest.approx(info["kontrola"]["hodnota"], rel=RTOL, abs=RTOL), \
         "kontrola dává pro uložené řešení jinou hodnotu, než je zapsaná"
+    assert np.isclose(np.abs(x).sum(), 1.0), "uložené řešení neleží na jednotkovém simplexu"
 
 
 def test_chybne_reseni(uloha):
-    pytest.skip("doplňte test chybného řešení")
-    # reseni, sim = uloha
-    # spatne = ...                                   # mimo meze / porušuje omezení
-    # assert reseni.kontrola(spatne, sim)["poruseni"] > reseni.TOL
+    """Odhalí záměrně pokažené vektory vah (nuly, chybná dimenze, NaN, Inf)."""
+    reseni, sim = uloha
+    for spatne in [
+        np.zeros(8, dtype=float),
+        np.array([1.0, 2.0, 3.0]),
+        np.array([np.nan, 1.0, -1.0, -1.0, -4.0, -1.0, 0.0, 0.0]),
+        np.array([np.inf, 1.0, -1.0, -1.0, -4.0, -1.0, 0.0, 0.0]),
+    ]:
+        assert reseni.kontrola(spatne, sim, n_her=5)["poruseni"] > reseni.TOL
+
+
+def test_skalovaci_invariance(uloha):
+    """Ověří, že kladné škálování spojitých vah w -> 4.0*w nemění výsledek simulátoru."""
+    reseni, sim = uloha
+    w = np.array([-0.1351, 0.0910, -0.2841, -0.4706, -0.3171, -0.2603, -0.0971, -0.7025])
+    w = w / np.abs(w).sum()
+    k1 = reseni.kontrola(w, sim, n_her=20)
+    k2 = reseni.kontrola(4.0 * w, sim, n_her=20)
+    assert k1["hodnota"] == pytest.approx(k2["hodnota"], rel=1e-12, abs=1e-12)

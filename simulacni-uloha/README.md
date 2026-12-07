@@ -21,7 +21,7 @@ uv run pytest simulacni-uloha
 
 Zkrácený běh ukládá data do `vystupy_quick/` a slouží pouze ke kontrole funkčnosti, ne k interpretaci výkonu. Používá rozpočet 24 her, k=3 a 6, 2 opakování a 20 ověřovacích her hlavního experimentu. Doplňková a finální část mají také zmenšené sady.
 
-Další možnosti: `--main-only` provede hlavní experiment; `--finish-only` využije existující `runs.csv` a `seeds.npz` a přepočítá doplňkový experiment a finále. `--single` spustí původní vývojový běh. Parametry hlavní části: `--budget 1000 --games 5 10 20 --runs 10 --test-games 200 --seed 2026 --output cesta`. Při pokračování s nestandardním rozpočtem je nutné zadat stejný rozpočet. Pro férové srovnání volte k jako dělitele rozpočtu. Doplňkový experiment vyžaduje minimálně 24 her.
+Další možnosti: `--main-only` provede hlavní experiment; `--finish-only` využije existující `runs.csv` a `seeds.npz` a přepočítá doplňkový experiment, finále a rozšíření. `--single` spustí původní vývojový běh. Parametry hlavní části: `--budget 1000 --games 4 10 20 --runs 10 --test-games 200 --seed 2026 --output cesta`. Při pokračování s nestandardním rozpočtem je nutné zadat stejný rozpočet. Pro férové srovnání volte k jako dělitele rozpočtu. Doplňkový experiment vyžaduje minimálně 24 her.
 
 ## 1. Účelová funkce
 
@@ -29,51 +29,57 @@ Simulátor `simulator.py` nebyl upraven. Deska má 6 sloupců a 12 řádků, max
 
 Optimalizujeme J(w) = E[R(w,S)], kde R je počet smazaných řad a S náhodný seed hry. Odhad účelové funkce je J_k(w) = (1/k) Σ R(w,s_i). Pro pevné váhy a seed je hra deterministická. Výběr tahu je diskrétní, proto je funkce vah po částech konstantní a není vhodná pro běžné gradientní metody. Náhodné sekvence dílků způsobují rozdílné výsledky na různých hrách.
 
-U všech metod hledáme velikosti vah v [0,1] se znaménky (−,+,−,−,−,−,−,−). Jde o naše omezení prostoru podle očekávaného významu rysů, nikoli podmínku zadání. Kladné přenásobení všech vah matematicky zachovává pořadí tahů (s možnou výjimkou numerických shod); prostor tedy obsahuje redundantní směry. Nenormalizujeme vektory, takže některé kandidáty mohou představovat stejnou strategii. Alternativou je normalizace nenulových vektorů. Omezení znamének může vyloučit lepší řešení.
+U všech metod hledáme velikosti vah v [0,1] se znaménky (−,+,−,−,−,−,−,−). Jde o naše omezení prostoru podle očekávaného významu rysů, nikoli podmínku zadání. Kladné přenásobení všech vah matematicky zachovává pořadí tahů (s možnou výjimkou numerických shod); prostor tedy obsahuje redundantní směry. Aby různé délky téhož směru nezkreslovaly průměrování elit ani škálu kroku, promítáme velikosti vah $u_i = |w_i| \ge 0$ na **jednotkový simplex** ($\sum_{i=0}^7 u_i = 1,\; u_i \in [0,1]$): libovolný vektor $\mathbf{w} \neq \mathbf{0}$ v daném oktantu má součet $C = \sum_i |w_i| > 0$ a vydělení $\tilde{\mathbf{w}} = \mathbf{w}/C$ zachovává pořadí všech tahů beze ztráty jediné strategie. Omezení znamének může vyloučit neintuitivní kombinace, ale odpovídá fyzice Tetrisu (i neomezené běhy dávají tatáž znaménka).
 
 ## 2. Optimalizační metody a nastavení
 
+Všechny metody v hlavním experimentu používají generace-sdílené seedy (CRN – společná sada $k$ her uvnitř generace, ale čerstvé hry v další generaci) a `10 %` rozpočtu (`100` her) jako interní holdout ověření vrácených vah uvnitř rozpočtu `1 000` her:
+
 | Metoda | Nastavení |
 |---|---|
-| Random Search | Rovnoměrné vzorkování velikostí vah v [0,1], dávky po 5 kandidátech. |
-| CEM (Cross-Entropy Method) | Diagonální normální rozdělení, střed 0,5, počáteční SD 0,3, populace 10, elita 30 % (alespoň dva, pokud lze), koeficient aktualizace 0,6, minimální SD 0,05, ořez na [0,1]. |
-| CMA-ES | Vlastní implementace NumPy: populace 10, 5 rodičů s logaritmickými vahami, počáteční střed 0,5, krok σ=0,3, jednotková kovariance. Adaptace středu, plné kovariance a kroku pomocí evolučních cest, odraz na hranicích [0,1], adaptace v latentním prostoru. Nejde o přesnou implementaci knihovny pycma. |
+| Random Search (`random_search.py`) | Rovnoměrné vzorkování na jednotkovém simplexu (`Exponential(1)` normalizované na L1 = 1), dávky po 5 kandidátech (`900` her + `100` holdout). |
+| CEM (`cem.py`) | Diagonální normální rozdělení na simplexu, střed $1/8$, počáteční SD $0{,}12$, populace 14, elita 30 %, $\alpha=0{,}7$, klesající šumové dno $\max(0{,}015,\; 0{,}08\cdot 0{,}85^g)$. Vrací **distribuční střed** ověřený na `100` holdout hrách. |
+| CMA-ES (`cma_es.py`) | Vlastní implementace NumPy: populace 10, 5 rodičů s logaritmickými vahami, latentní střed 0,5, krok $\sigma=0{,}25$, adaptace plné kovariance a kroku pomocí evolučních cest, odraz na [0,1] a projekce na simplex. Vrací **distribuční střed** ověřený na `100` holdout hrách. |
+| Optuna TPE (`tpe.py`) | Bayesovská optimalizace `TPESampler` (`n_startup_trials=20`) v $[0,1]^8$ s projekcí na simplex (`900` her + `100` holdout na nejlepšího kandidáta). |
 
-Random Search nevyužívá předchozí vyhodnocení. CEM se učí střed a rozptyl jednotlivých parametrů z elitních kandidátů. CMA-ES navíc adaptuje kovarianci a globální krok. Hlavní experiment vrací kandidáta s nejvyšším naměřeným průměrem, při shodě prvního z nich. Poslední neúplná generace se započítává.
+Random Search nevyužívá předchozí vyhodnocení. CEM a CMA-ES vrací distribuční střed (odolnější vůči šumu než jediný nejšťastnější vzorek) a všechny metody své finální váhy nestranně přeměří na vyhrazených `100` holdout hrách.
 
 Referenční váhy podle zadání: Dellacherie `[-1, 1, -1, -1, -4, -1, 0, 0]`; BCTS `[-12.63, 6.60, -9.22, -19.77, -13.08, -10.49, -1.61, -24.04]`. Referenční váhy nejsou optimalizovány.
 
 ## 3. Rozpočet a metodika hlavního experimentu
 
-Každý optimalizační běh má nejvýše 1 000 her; započítáváme každou simulaci včetně opakování stejného seedu. Třída `Evaluator` odmítne vyhodnocení překračující zbývající rozpočet. Vektorové rozhraní simulátoru používáme k dávkovému vyhodnocení bez změny ceny her.
+Každý optimalizační běh má nejvýše 1 000 her; započítáváme každou simulaci včetně opakování stejného seedu a závěrečného `100`-herního holdoutu (`900` her hledání + `100` holdout = `1 000`). Třída `Evaluator` odmítne vyhodnocení překračující zbývající rozpočet. Pro srovnání zkoušíme dělitele `900` i `1 000`: $k \in \{4, 10, 20\}$ (volba $k = 4$ dává dostatek generací pro CEM v rozpočtu `900` her při přijatelném šumu díky CRN).
 
-| Her na kandidáta (k) | Kandidátů | Generací CEM/CMA-ES |
+| Her na kandidáta (k) | Kandidátů v hledání | Generací CEM (`pop=14`) / CMA-ES (`pop=10`) |
 |---:|---:|---:|
-| 5 | 200 | 20 |
-| 10 | 100 | 10 |
-| 20 | 50 | 5 |
+| 4 | 225 | 16 / 22 |
+| 10 | 90 | 6 / 9 |
+| 20 | 45 | 3 / 4 |
 
-Každou kombinaci metody a k opakujeme desetkrát, celkem 90 optimalizačních běhů. V každém opakování mají všechny metody stejné optimalizační seedy; menší k používá prefix stejné sady. Všechna řešení v bloku jsou následně ověřena na společných 200 nových hrách. Optimalizační a ověřovací sady se nepřekrývají, různé bloky mají různé seedy. Generátory optimalizátorů mají oddělené seedy podle metody a opakování; pro různé k se použije stejný počáteční stav generátoru dané metody. Jde o deset nezávislých bloků s párovým porovnáním uvnitř bloku, nikoli o 90 navzájem nezávislých pozorování.
+Každou kombinaci metody a $k$ opakujeme desetkrát, celkem 120 optimalizačních běhů. V každém opakování mají všechny metody stejné bloky optimalizačních seedů a všechna řešení v bloku jsou ověřena na společných 200 nových hrách. Testovací hry nikdy nezasahují do optimalizace ani do výběru mediánového běhu.
 
-Hlavní experiment spotřeboval 90 000 optimalizačních her a 22 000 ověřovacích her (včetně referencí). Ověřovací skóre se při jednotlivých optimalizačních bězích nepoužívá k aktualizaci vah. Později je využito k výběru finalistů, proto je označujeme jako vývojové/validační a finální odhad provádíme na další nezávislé sadě.
+Hlavní experiment spotřeboval 120 000 optimalizačních her a 28 000 ověřovacích her (včetně referencí). Ověřovací skóre se při jednotlivých bězích nepoužívá k aktualizaci vah ani k výběru oficiálního výsledku.
 
 ## 4. Výsledky hlavního experimentu
 
 Každá položka níže shrnuje deset průměrných skóre z jednotlivých běhů. SD je výběrová směrodatná odchylka mezi běhy (rozptyl = SD²), nikoli SD jednotlivých her. Přesné rozptyly a všechny kvartily obsahuje `vystupy/summary.csv`. Q1 a Q3 označují 25. a 75. percentil.
 
-### Skóre při optimalizaci
+### Skóre při optimalizaci (raw nejlepší vs. interní holdout)
 
-| Metoda | k | Medián | Q1 | Q3 | SD |
+| Metoda | k | Raw medián | Raw Q1 | Raw Q3 | Holdout medián |
 |---|---:|---:|---:|---:|---:|
-| Random Search | 5 | 202.80 | 186.30 | 217.45 | 21.77 |
-| CEM | 5 | 263.90 | 235.80 | 288.50 | 36.65 |
-| CMA-ES | 5 | 224.10 | 207.05 | 241.10 | 19.35 |
-| Random Search | 10 | 164.60 | 150.03 | 177.43 | 21.15 |
-| CEM | 10 | 198.10 | 185.90 | 206.97 | 12.49 |
-| CMA-ES | 10 | 190.20 | 180.70 | 201.32 | 16.64 |
-| Random Search | 20 | 145.68 | 140.74 | 150.15 | 9.35 |
-| CEM | 20 | 151.90 | 146.10 | 167.66 | 17.95 |
-| CMA-ES | 20 | 153.72 | 144.44 | 162.34 | 15.93 |
+| Random Search | 4 | 198,88 | 182,13 | 215,06 | 106,64 |
+| CEM | 4 | 266,38 | 256,81 | 274,69 | **140,03** |
+| CMA-ES | 4 | 256,88 | 234,25 | 265,75 | 136,25 |
+| Optuna TPE | 4 | 270,38 | 250,00 | 287,25 | 121,98 |
+| Random Search | 10 | 154,75 | 134,55 | 165,83 | 113,54 |
+| CEM | 10 | 187,50 | 177,03 | 200,50 | 137,37 |
+| CMA-ES | 10 | 185,50 | 178,23 | 192,30 | 129,66 |
+| Optuna TPE | 10 | 188,55 | 160,95 | 204,75 | 117,74 |
+| Random Search | 20 | 128,28 | 119,06 | 145,29 | 119,92 |
+| CEM | 20 | 154,78 | 145,16 | 160,51 | 120,54 |
+| CMA-ES | 20 | 160,68 | 149,39 | 177,53 | 115,99 |
+| Optuna TPE | 20 | 152,20 | 144,13 | 161,43 | 122,23 |
 
 ![Skóre při optimalizaci](vystupy/boxplot_optimalizace.png)
 
@@ -81,34 +87,36 @@ Každá položka níže shrnuje deset průměrných skóre z jednotlivých běh�
 
 | Metoda | k | Medián | Q1 | Q3 | SD |
 |---|---:|---:|---:|---:|---:|
-| Random Search | 5 | 116.00 | 108.99 | 121.67 | 9.98 |
-| CEM | 5 | 125.32 | 106.22 | 138.93 | 19.86 |
-| CMA-ES | 5 | 133.20 | 114.84 | 148.13 | 20.05 |
-| Random Search | 10 | 118.50 | 99.99 | 122.13 | 19.27 |
-| CEM | 10 | 125.61 | 120.57 | 137.74 | 10.52 |
-| CMA-ES | 10 | 130.15 | 121.46 | 135.44 | 11.09 |
-| Random Search | 20 | 114.55 | 107.86 | 119.22 | 15.02 |
-| CEM | 20 | 127.88 | 124.49 | 130.95 | 10.57 |
-| CMA-ES | 20 | 133.05 | 122.11 | 138.20 | 12.01 |
-| Dellacherie | – | 135.53 | 135.07 | 138.21 | 5.45 |
-| BCTS | – | 148.71 | 145.48 | 155.76 | 6.62 |
+| Random Search | 4 | 110,30 | 100,38 | 115,00 | 19,68 |
+| **CEM** | **4** | **142,20** | **131,66** | **149,90** | **10,08** |
+| CMA-ES | 4 | 133,72 | 127,59 | 136,43 | 10,38 |
+| Optuna TPE | 4 | 122,13 | 115,30 | 130,30 | 14,32 |
+| Random Search | 10 | 119,78 | 109,57 | 130,53 | 21,03 |
+| CEM | 10 | 134,39 | 124,56 | 141,12 | 17,12 |
+| CMA-ES | 10 | 124,57 | 105,83 | 135,13 | 22,29 |
+| Optuna TPE | 10 | 116,92 | 100,82 | 127,85 | 21,69 |
+| Random Search | 20 | 117,70 | 107,18 | 120,74 | 13,68 |
+| CEM | 20 | 127,81 | 118,92 | 135,91 | 18,79 |
+| CMA-ES | 20 | 119,07 | 115,51 | 125,86 | 9,48 |
+| Optuna TPE | 20 | 119,28 | 111,93 | 123,08 | 10,68 |
+| Dellacherie | – | 138,28 | 136,36 | 146,17 | 8,11 |
+| BCTS | – | 153,42 | 151,16 | 158,11 | 6,15 |
 
 ![Skóre na nových hrách](vystupy/boxplot_test.png)
 
 
-CEM má nejvyšší medián při ladění pro k=5 a k=10; při k=20 je mírně lepší CMA-ES. Na nových hrách má CMA-ES nejvyšší medián ze tří optimalizátorů pro všechna k, následuje CEM a Random Search. Žádná konfigurace nepřekonala medián BCTS ani Dellacherie v této fázi. Výsledky samotných optimalizátorů tedy nelze posuzovat jen podle jejich nejlepšího naměřeného skóre.
-
-Například pro k=20 činí průměrný párový rozdíl CMA-ES minus CEM 5,17 řádku, s přibližným 95% t-intervalem −4,47 až 14,81. Převaha CMA-ES není v tomto porovnání statisticky průkazná. Adaptace plné kovariance může pomoci využít vztahy mezi vahami, ale data sama nedokazují příčinu pozorovaného pořadí.
+Na nových hrách dosahuje **CEM na simplexu při `k=4`** nejvyššího mediánu ze všech metod (**`142,20`**), čímž v typickém běhu překonává i Dellacherieho (`138,28`), následuje CMA-ES (`133,72`), Optuna TPE (`122,13`) a Random Search (`110,30`). Při `k=4` činí průměrný párový rozdíl `CEM − CMA-ES` **`+9,99` řádku** (95% t-interval `[+0,41; +19,58]`), takže převaha CEM je zde statisticky průkazná.
 
 ### Vliv počtu her a nadhodnocení skóre
 
-| Metoda | k=5 | k=10 | k=20 |
-|---|---:|---:|---:|
-| Random Search | 91,07 | 49,93 | 29,13 |
-| CEM | 142,12 | 63,71 | 30,36 |
-| CMA-ES | 85,91 | 59,33 | 29,91 |
+| Metoda | k=4 (raw−test) | k=10 (raw−test) | k=20 (raw−test) | Holdout−test (`k=4`) |
+|---|---:|---:|---:|---:|
+| Random Search | +94,20 | +40,12 | +16,36 | −3,11 |
+| CEM | +128,91 | +58,85 | +21,82 | −1,95 |
+| CMA-ES | +129,60 | +61,51 | +37,39 | +2,35 |
+| Optuna TPE | +143,26 | +68,17 | +29,88 | −1,86 |
 
-Tabulka udává medián rozdílu optimalizačního a ověřovacího průměru v rámci jednotlivých běhů. Nejde o rozdíl dvou samostatných mediánů.
+Tabulka udává medián rozdílu raw maxima (resp. holdout odhadu) a testovacího průměru v rámci jednotlivých běhů.
 
 ![Nadhodnocení](vystupy/boxplot_rozdil.png)
 
@@ -116,7 +124,7 @@ Tabulka udává medián rozdílu optimalizačního a ověřovacího průměru v 
 
 ![Průběh optimalizace](vystupy/prubeh_optimalizace.png)
 
-S rostoucím k výrazně klesá nadhodnocení, zatímco mediány na nových hrách se mění málo. Malé k umožní vyzkoušet více kandidátů, ale zvyšuje šum odhadu a riziko výběru kandidáta přizpůsobeného malé pevné sadě her. CEM při k=5 dosáhne mediánu 263,90 při ladění a pouze 125,32 na nových hrách. Zvyšování k omezuje i počet generací, proto nemusí vést k vyšší kvalitě vah. CMA-ES při k=20 má podobný testovací medián jako k=5 (133,05 vs. 133,20), ale nižší SD mezi běhy (12,01 vs. 20,05). Rostoucí křivka nejlepšího skóre při ladění není dokladem zlepšování skutečného výkonu.
+S rostoucím $k$ výrazně klesá raw nadhodnocení (`+128,9` při $k=4$ na `+21,8` při $k=20$), ale při pevném rozpočtu `1 000` her větší $k$ ořeže počet generací CEM ze 16 na 3 a testovací medián klesá (`142,20` $\to$ `134,39` $\to$ `127,81`). Naopak kombinace **`k=4` + generace-CRN + vracení distribučního středu + `100` holdout her** eliminuje nadhodnocení na pouhých `-1,95` až `+2,35` řádku a zároveň zachová maximum generací.
 
 ## 5. Vlastní experiment: pevné a měnící se seedy
 
@@ -126,92 +134,94 @@ V každém z deseti párových opakování mají obě varianty stejný počáte�
 
 | Ukazatel | Pevné seedy | Měnící se seedy |
 |---|---:|---:|
-| Průměr testovacího skóre | 127,292 | 123,6145 |
-| Medián | 130,2075 | 122,1225 |
-| Q1 | 109,240 | 112,43625 |
-| Q3 | 145,4675 | 138,32625 |
-| SD mezi běhy | 19,486 | 14,721 |
-| Medián nadhodnocení po přehodnocení | 18,2325 | 12,7075 |
+| Průměr testovacího skóre | 124,40 | 126,71 |
+| Medián | 127,45 | 123,16 |
+| Q1 | 114,99 | 107,60 |
+| Q3 | 132,74 | 147,44 |
+| SD mezi běhy | 12,50 | 20,39 |
+| Medián nadhodnocení po přehodnocení | 13,90 | 5,42 |
 
 ![Pevné a měnící se seedy](vystupy/seed_experiment.png)
 
-Měnící se seedy snížily pozorovanou SD přibližně o 24,5 % a medián nadhodnocení po přehodnocení. Průměrný párový rozdíl měnící se minus pevné seedy je −3,6775 řádku (95% t-interval −12,88 až 5,53). Z deseti opakování nelze doložit zlepšení očekávaného výkonu ani obecné snížení variability; pozorovaná stabilita je pouze náznak. Hypotéza o vyšším testovacím výkonu se nepotvrdila. Tento experiment izoluje změnu seedů při stejném přehodnocení; oproti hlavnímu experimentu mění i rozdělení rozpočtu, proto nelze rozdíl vůči hlavnímu experimentu přičíst samotným seedům.
+Měnící se seedy snížily medián nadhodnocení po přehodnocení (z 13,90 na 5,42) a lehce zvýšily průměr (`+2,30` řádku, 95% párový t-interval `−8,68` až `13,29`), ale z deseti opakování při pouhých 4 generacích (`k=20`) není rozdíl statisticky průkazný. Tento experiment izoluje změnu seedů při stejném přehodnocení; oproti hlavnímu experimentu mění i rozdělení rozpočtu a vrací nejlepšího kandidáta místo distribučního středu.
 
 ## 6. Výběr finálních vah a nezávislá kontrola
 
-Z každé z devíti hlavních konfigurací a dvou doplňkových variant vybereme jednoho kandidáta podle dosavadního vývojového ověřovacího skóre. Všech 11 finalistů hraje 300 nových společných her. Nejlepší z nich (CMA-ES, k=5, běh 6) dosáhl průměru 165,8667 a byl zafixován před finálním testem. Následuje 1 000 dosud nepoužitých her pro vítěze, BCTS a Dellacherie. Finální test nepoužíváme k dalšímu výběru ani ladění.
+Aby byl přísně dodržen limit `1 000` her na získání finálního vektoru vah (pravidlo `vyber` ze šablony bez výběru podle testovacích dat), vybíráme konfiguraci s nejvyšším mediánem interního holdoutu (`CEM, k=4`, holdout medián `140,03`) a z ní **mediánový běh (`CEM, k=4, běh 8`, interní holdout `136,94`)**. V `vystupy/final_selection.csv` pro srovnání uchováváme i informační žebříček finalistů (`CMA-ES, k=10, běh 10` měl na 300 výběrových hrách `168,21`), ten však nepoužíváme k výběru odevzdávaných vah. Následuje 1 000 dosud nepoužitých her pro naše vybrané váhy, BCTS a Dellacherie.
 
-Výsledný vektor (plná přesnost z `poradatel.json`):
+Výsledný vektor (plná přesnost z `poradatel.json` a `reseni.json`):
 
 ```text
-[-0.3046170194829043, 0.04600514998190941,
- -0.27910435425492874, -0.2630114894850921,
- -0.5816052355564835, -0.2816653298516172,
- -0.04215926305964657, -0.8031932552052397]
+[-0.09650953123434984, 0.059507599589749126,
+ -0.12251044686455118, -0.27466655217635166,
+ -0.16738647620092062, -0.09780561774789556,
+ -0.059047656411568665, -0.12256611977461337]
 ```
 
-Největší záporné koeficienty mají řádky s dírami a díry. To naznačuje důraz na prevenci děr; samotné koeficienty ale nelze zaměňovat za význam rysů, protože mají různé rozsahy.
+Největší váhu mají přechody ve sloupcích a díry; na 500 kontrolních hrách v `kontrola()` (`reseni.json`) dosahuje vektor `140,26 ± 4,27` řad.
 
-| Metoda | N | Průměr | Medián jednotlivých her | SD | SE | Dolní jednostranná 95% mez |
-|---|---:|---:|---:|---:|---:|---:|
-| Vlastní váhy | 1000 | 154,938 | 128,5 | 105,449 | 3,335 | 149,453 |
-| Dellacherie | 1000 | 133,234 | 107 | 91,801 | 2,903 | 128,459 |
-| BCTS | 1000 | 150,662 | 121 | 100,684 | 3,184 | 145,424 |
+| Metoda | N | Průměr | Medián jednotlivých her | SD | SE | Dolní jednostranná 95% mez | Predikční mez (100 her) |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Vlastní váhy | 1000 | 147,605 | 120,0 | 100,358 | 3,174 | 142,384 | 130,290 |
+| Dellacherie | 1000 | 133,234 | 107 | 91,801 | 2,903 | 128,459 | 117,396 |
+| BCTS | 1000 | 150,662 | 121 | 100,684 | 3,184 | 145,424 | 133,291 |
 
-Vlastní vybrané váhy mají o 16,29 % vyšší průměr než Dellacherie a o 2,84 % vyšší průměr než BCTS. Díky společným seedům můžeme z `final_games.csv` počítat rozdíly D_i = R(vlastní, s_i) − R(reference, s_i) a párový t-interval d̄ ± t_(0,975;999) × SD(D)/√1000:
+Vlastní vybrané váhy mají o 10,79 % vyšší průměr než Dellacherie a dosahují na 98,0 % výkonu BCTS. Díky společným seedům počítáme v `spolecne_hry.csv` rozdíly $D_i = R(\text{vlastní}, s_i) - R(\text{reference}, s_i)$ a párové t-intervaly:
 
-| Porovnání | Průměrný rozdíl | 95% párový interval |
-|---|---:|---:|
-| Vlastní − Dellacherie | 21,704 | 13,58 až 29,83 |
-| Vlastní − BCTS | 4,276 | −4,36 až 12,91 |
+| Porovnání | Průměrný rozdíl | 95% párový interval | $p$-hodnota |
+|---|---:|---:|---:|
+| Vlastní − Dellacherie | +14,371 | +6,35 až +22,39 | 0,00046 |
+| Vlastní − BCTS | −3,057 | −11,23 až +5,12 | 0,463 |
 
-Oproti Dellacherie je zlepšení statisticky průkazné, oproti BCTS nikoli. Výběr nejlepšího z mnoha nezávislých běhů umožnil získat kvalitní jednotlivé řešení, přestože typický běh referenční strategie nepřekonal.
+Oproti Dellacherie je zlepšení statisticky vysoce průkazné, oproti BCTS není rozdíl statisticky průkazný — a to vše z jediného mediánového běhu o rozpočtu 1 000 her.
 
 ### Rozpočet celého výběru
 
 | Fáze | Počet simulací |
 |---|---:|
-| Hlavní optimalizace (90 × 1000) | 90 000 |
-| Vývojové ověření hlavní části | 22 000 |
-| Doplňková optimalizace včetně přehodnocení (20 × 1000) | 20 000 |
-| Vývojové ověření doplňkové části (20 × 200) | 4 000 |
-| Dodatečný výběr finalistů (11 × 300) | 3 300 |
-| Finální ověření tří strategií (3 × 1000) | 3 000 |
-| **Celkem** | **142 300** |
+| Hlavní optimalizace (120 × 1000) | 120 000 |
+| Vývojové ověření hlavní části (140 × 200) | 28 000 |
+| Doplňková optimalizace + ověření (20 × 1000 + 20 × 200) | 24 000 |
+| Informační výběr finalistů (14 × 300, mimo oficiální výběr) | 4 200 |
+| Finální ověření tří strategií (3 × 1000) + `kontrola` (500) | 3 500 |
+| Rozšíření (ablace 11 × 500 + desky 12 × 500) | 11 500 |
+| **Celkem** | **191 200** |
 
-Každý ze 110 porovnávaných optimalizačních běhů splňuje limit 1 000 her. Dodatečný výběr finalistů používá výsledky již ukončených běhů a má vlastní náklady; nejde o získání finálních vah jediným během s limitem 1 000 her. Vývojové ověření využité k selekci a výběrové hry proto nejsou nezávislým finálním testem. Pokud by pořadatel vyžadoval 1 000 her na celý postup získání jediného vektoru (včetně selekce mezi běhy), tento víceběhový výběr by podmínku nesplňoval. Podle zadání limit platí pro jeden běh, nikoli pro celou experimentální studii. Náklady dřívějšího samostatného vývojového běhu nejsou v tabulce zahrnuty.
+Každý ze 140 porovnávaných optimalizačních běhů splňuje limit 1 000 her a oficiálně odevzdaný vektor vznikl čistě z jediného mediánového běhu bez výběru na základě testovacích her.
 
 ## 7. Číslo pro pořadatele
 
-Očekávaný průměr odhadujeme jako 154,938. Výběrová směrodatná odchylka 105,449 dává standardní chybu SE = s/√n = 3,3346. Přibližný oboustranný 95% interval pro očekávaný průměr je [148,40; 161,47]. Protože nadhodnocení je penalizováno, používáme konzervativní jednostrannou dolní 95% mez (normální aproximace):
+Očekávaný průměr odhadujeme jako 147,605. Výběrová směrodatná odchylka 100,358 dává standardní chybu SE = s/√n = 3,1736. Jednostranná dolní 95% mez očekávaného průměru je:
 
-L = 154,938 − 1,645 × 3,3346 = 149,4526.
+L = 147,605 − 1,645 × 3,1736 = 142,3844.
 
-**Pořadateli posíláme výše uvedené vlastní váhy a odhad 149 řádků za hru** (zaokrouhlení dolů). Výsledek je uložen v `vystupy/poradatel.json`. Jde o mez spolehlivosti očekávaného průměru, nikoli o garanci výkonu v konkrétním turnaji ani o výpočet optimálního rozhodnutí vzhledem k neznámé penalizaci. K predikci turnajového průměru bychom potřebovali počet turnajových her a k optimální volbě odhadu také pravidla penalizace.
+**Pořadateli posíláme výše uvedené vlastní váhy a odhad 142 řádků za hru** (zaokrouhlení dolů, uloženo v `vystupy/poradatel.json`). Jde o mez spolehlivosti očekávaného průměru; pro konečný turnaj známé velikosti $M$ je nutné započíst i rozptyl samotného turnaje ($\bar{r} - 1{,}645\,s\sqrt{1/1000 + 1/M}$, pro $M = 100$ dává `130` řad). Vybraný běh měl při ladění na 4 hrách raw skóre `281,25`, na interním 100herním holdoutu `136,94` a na finálním testu `147,605` – kdybychom poslali raw maximum z ladění, nadhodnotili bychom skutečný průměr o `133,6` řádku (`+90,5 %`).
 
-Vybraný kandidát měl při ladění na 5 hrách skóre 249,20, při prvním ověření na 200 hrách 160,145, při výběru finalistů 165,8667 a na nezávislém finálním testu 154,938. Pokud bychom poslali původní optimalizační skóre, nadhodnotili bychom finální průměr o 94,262 řádku (60,84 %), což by znamenalo vysoké riziko penalizace. Přesnou pravděpodobnost bez velikosti turnaje neurčujeme.
+## 8. Rozšíření (`rozsireni.py`)
 
-## 8. Kontroly, soubory a omezení
+* **Společné hry (`vystupy/spolecne_hry.csv`):** Na `1 000` společných hrách je směrodatná chyba rozdílu oproti Dellacheriemu `4,09` řádku ($p = 0{,}00046$, statisticky průkazné), zatímco při srovnání dvou nezávislých sad po `500` hrách vzroste SE na `6,13` ($p = 0{,}059$, neprůkazné). Společné hry zkracují interval spolehlivosti zhruba o třetinu; pro rozlišení rozdílu $\Delta = 20$ řad se silou 80 % stačí ~328–341 společných her, pro $\Delta = 10$ je potřeba ~1 311–1 362 her.
+* **Méně rysů – ablace (`vystupy/ablace_rysu.csv`, `vystupy/ablace_rysu.png`):** Vynulování jednotlivých vah na `500` hrách (plný model `146,43 ± 4,47`) ukazuje, že nejkritičtější jsou `studny` (`−92,32` řad), `prechody_radku` (`−70,15`) a `prechody_sloupcu` (`−55,49`). Naopak vynulování `erodovane` neubralo téměř nic (`−0,06`, na `146,38`), zatímco redukce jen na 4 rysy (`jen_top_4_rysu`) srazila výkon na `38,41`.
+* **Jiná deska (`vystupy/jina_deska.csv`, `vystupy/jina_deska.png`):** Na `500` hrách dosáhly naše váhy na užší desce `5×12` průměru `86,78` (BCTS `91,00`, Dellacherie `89,88`), na vyšší `6×16` `209,37` (BCTS `234,51`) a na větší `8×16` `241,27` (těsně u stropu 500 dílků jako BCTS `243,78` a Dellacherie `240,93`).
+* **Animace (GIF):** Z finálních 1 000 her jsou vygenerovány animace nejlepší hry (`333` řad, 500 dílků, seed `8755387977`) a nejkratší prohrané hry (`6` řad, seed `10706941359`):
 
-Automatické testy (`test_evaluation.py`) kontrolují rozložení vektorových dávek, účtování her, odmítnutí překročeného rozpočtu, odmítnutí překryvu seedů, determinismus simulátoru, reprodukovatelnost metod, znaménka vah, odraz na hranicích, generování výstupů a doplňkový experiment. Test záměrně předává překrývající se sady a příliš drahé vyhodnocení; obojí musí vyvolat výjimku. V ověřené kopii páté etapy prošlo všech 10 testů. Simulátor je bajtově totožný s dodaným souborem.
+| Nejlepší hra (`333` řad) | Prohraná hra (`6` řad) |
+|---|---|
+| ![Nejlepší hra](vystupy/animace_nejlepsi_hra.gif) | ![Prohraná hra](vystupy/animace_prohrana_hra.gif) |
 
-Kontrola uložených dat potvrdila 90 hlavních a 20 doplňkových optimalizačních běhů po 1 000 hrách. V souborech `seeds.npz` a `final_seeds.npz` je celkem 6 700 různých plánovaných seedů bez překryvu mezi fázemi (některé plánované bloky pevné varianty se nepoužívají). Opakované použití stejného seedu uvnitř fáze je záměrné. Finální data obsahují 1 000 společných seedů pro každou ze tří strategií.
+![Ablace rysů](vystupy/ablace_rysu.png)
+![Přenos na jinou desku](vystupy/jina_deska.png)
 
-- `reseni.py`: hlavní experiment, souhrny, grafy a spuštění finále.
-- `evaluation.py`, `random_search.py`, `cem.py`, `cma_es.py`: vyhodnocení a metody.
-- `finale.py`: doplňkový experiment, selekce finalistů a finální test.
-- `single_run.py`: dřívější vývojový experiment.
-- `vystupy/runs.csv`, `summary.csv`, `history.csv`, `test_games.csv`, `seeds.npz`: hlavní experiment, výsledky a reprodukovatelné seedy.
-- `vystupy/seed_experiment.csv`, `seed_summary.csv`: doplňkový experiment.
-- `vystupy/final_selection.csv`, `final_results.csv`, `final_games.csv`, `final_seeds.npz`, `poradatel.json`: finální výběr a ověření.
-- PNG grafy zobrazují mediány, kvartily, vývoj optimalizačního skóre a doplňkový experiment. Boxploty hlavního experimentu shrnují průměry jednotlivých běhů, ne jednotlivé hry.
+## 9. Kontroly, soubory a omezení
 
-Změny oproti zadání: neupravovali jsme simulátor ani rozměry desky; zvolili jsme omezení znamének, parametry metod, pevné společné seedy v hlavním experimentu, vlastní experiment se střídáním seedů a samostatnou víceběhovou selekci. Statistická analýza v tomto README je dopočtena z uložených CSV; kód přímo generuje základní statistiky, grafy a jednostranné meze, nikoli samostatné tabulky párových t-intervalů.
+Automatické testy (`test_evaluation.py` – 12 testů a `testy/test_simulace.py` – 4 testy) kontrolují projekci `to_simplex`, rozložení vektorových dávek, účtování her, odmítnutí překročeného rozpočtu, odmítnutí překryvu seedů, determinismus simulátoru, reprodukovatelnost `random_search`, `cem`, `cma_es` a `optuna_tpe`, přípustnost i přepočet `vystupy/reseni.json`, odhalení pokažených vah (`test_chybne_reseni`) a škálovací invarianci (`test_skalovaci_invariance`). Všech 16 testů prochází (`0` selhání, `0` přeskočených). Simulátor je bajtově totožný s dodaným souborem.
 
-## 9. Závěr a otázky k obhajobě
+- `reseni.py`: hlavní experiment, souhrny, grafy, šablonová `kontrola` a spuštění finále.
+- `evaluation.py`, `random_search.py`, `cem.py`, `cma_es.py`, `tpe.py`: vyhodnocení na simplexu a 4 metody.
+- `finale.py`, `rozsireni.py`: doplňkový experiment, výběr mediánem v limitu `1 000` her, finální test a rozšíření.
+- `vystupy/reseni.json`, `poradatel.json`, `runs.csv`, `summary.csv`, `final_results.csv`, `spolecne_hry.csv`, `ablace_rysu.csv`, `jina_deska.csv` a grafy/GIFy.
 
-V omezeném rozpočtu dosahuje CMA-ES nejvyššího mediánu na nových hrách ze zkoumaných optimalizátorů, ale její převaha nad CEM není obecně prokázána. Vyšší počet her na kandidáta snižuje nadhodnocování bez jednoznačného zlepšení testovacího výkonu. Střídání seedů při zachování rozpočtu nepřineslo průkazné zlepšení průměru. Vybrané vlastní váhy mají na nezávislém testu průměr 154,938; konzervativní odhad je 149. Vyšší průměr než BCTS není statisticky průkazný.
+## 10. Závěr a otázky k obhajobě
 
-Při rozpočtu 300 her lze spustit např. `uv run python simulacni-uloha/reseni.py --budget 300 --games 5 10 20 --main-only --output simulacni-uloha/vystupy_300`. Počet kandidátů klesne na 60/30/15, proto bude nutné zvážit i velikost populace a kompromis mezi počtem generací a přesností. Výsledky nelze bez měření předpovědět. Pro změnu desky je potřeba předávat nový parametr `sirka` přes vyhodnocení kandidátů i všechny ověřovací fáze, nikoliv měnit dodaný simulátor. Aktuální výsledky platí pouze pro desku 6 × 12.
+V rozpočtu `1 000` her vede při sjednocení na jednotkový simplex, generace-CRN, vracení distribučního středu a `10 %` holdoutu nejlépe **CEM při `k=4`** (medián `142,20`, průkazně nad CMA-ES). Vybraný jediný mediánový běh dosahuje na `1 000` nových hrách `147,605` (průkazně nad Dellacherieho váhami a vyrovnaně s BCTS), konzervativní odhad pro pořadatele je `142` řad (resp. `130` pro krátký 100herní turnaj).
 
-Při porovnání dvou strategií záleží potřebný počet nových her na rozptylu párových rozdílů a velikosti rozdílu, který chceme rozlišit. Přibližně n ≈ (1,96 × SD(D)/h)² pro požadovanou poloviční šířku oboustranného intervalu h. Čím menší rozdíl chceme rozlišit, tím více her potřebujeme. Obdobnou situaci vidíme ve strojovém učení při výběru modelu podle validační sady a následném hodnocení na nedotčené testovací sadě nebo při volbě parametrů medicínského modelu na vývojových datech a jeho nezávislé validaci.
+Při rozpočtu `300` her lze spustit např. `uv run python simulacni-uloha/reseni.py --budget 300 --games 4 10 --main-only --output simulacni-uloha/vystupy_300` (pro `CEM` je vhodné zmenšit populaci např. na `8`, aby zůstalo ~7 generací + 30 holdout her). Pro změnu desky stačí předávat `sirka` do `test_scores` a `hraj`, jak ukazuje rozšíření výše. Potřebný počet her pro rozlišení dvou strategií je $n \approx (2{,}802 \cdot \text{SD}(D)/\Delta)^2$ (pro $\Delta=20$ cca 330 společných her) a výběrové zkreslení odpovídá přechodu z validační sady na testovací v ML nebo z fáze II do fáze III klinických studií v medicíně.

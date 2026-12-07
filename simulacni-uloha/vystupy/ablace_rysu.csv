@@ -1,0 +1,12 @@
+varianta,vynechano,pocet_rysu,mean,se,delta_vs_full
+plny_model_8_rysu,žádný,8,146.434,4.466859854744029,0.0
+bez_vyska_dopadu,vyska_dopadu,7,126.69,4.168191867811963,-19.744
+bez_erodovane,erodovane,7,146.378,4.546893743803,-0.056000000000011596
+bez_prechody_radku,prechody_radku,7,76.28,2.6102471108996403,-70.154
+bez_prechody_sloupcu,prechody_sloupcu,7,90.946,2.9016639148857157,-55.488
+bez_diry,diry,7,127.924,4.045857928889931,-18.50999999999999
+bez_studny,studny,7,54.112,2.123455919505787,-92.322
+bez_hloubka_der,hloubka_der,7,132.806,4.137475333130643,-13.627999999999986
+bez_radky_s_dirami,radky_s_dirami,7,131.416,4.181473344008461,-15.018
+jen_top_6_rysu,"erodovane, hloubka_der",6,115.62,3.950268908428614,-30.813999999999993
+jen_top_4_rysu,"erodovane, diry, hloubka_der, radky_s_dirami",4,38.41,1.2581867380224092,-108.024
