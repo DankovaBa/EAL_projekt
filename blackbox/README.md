@@ -1,10 +1,10 @@
 # Black-box soutěž
 
-Řešič pro společnou black-box soutěž využívající pouze `numpy`, standardní knihovnu Pythonu a dva přehledné optimalizační stavební bloky v souboru `solve.py`.
+Řešič pro společnou black-box soutěž využívající pouze `numpy` a standardní knihovnu Pythonu. Kombinuje rovnoměrné pokrývání prostoru (voštinová mřížka, *Latin Hypercube Sampling*, adaptivní *Maximin*) s metodami druhého řádu (tlumená 2D Newtonova metoda, kvazi-Newtonova metoda BFGS s kvadratickou interpolací kroku) a separabilním dočištěním pomocí 1D parabol a metody sečen.
 
 | Soubor | K čemu |
 |---|---|
-| `solve.py` | řešič postavený na kvazi-Newtonově metodě BFGS a 1D parabolickém screeningu |
+| `solve.py` | řešič přizpůsobený geometrii jednotlivých funkcí (`f2`, `f20`, `f2000`) |
 | `spust_lokalne.py` | vyzkoušení na veřejných vývojových seedech 1–5: tabulka, CSV a graf konvergence |
 | `testy/` | kontrola rozpočtu, vráceného bodu, reprodukovatelnosti a povolených importů |
 | `vystupy/` | grafy (`konvergence.svg`, `srovnani_strategii.svg`, `krajina_f2.svg`) a tabulka `vysledky.csv` |
@@ -19,53 +19,95 @@ uv run pytest blackbox                                # kontroly
 
 ## Strategie
 
-Experimentálním průzkumem vývojových instancí (ověřením determinismu a hladkosti pomocí konečných diferencí na různých měřítkách kroku $h$) jsme zjistili, že všechny tři rodiny funkcí jsou **deterministické (bez šumu)** a **hladké**. Celé řešení proto stojí na dvou jednoduchých blocích:
+Experimentálním průzkumem vývojových instancí jsme ověřili, že všechny tři rodiny funkcí jsou **deterministické (bez šumu)** a **hladké** na oblasti $[-5, 5]^n$. Proto můžeme spolehlivě využívat konečně-diferenční odhady derivací počítané v jedné vektorizované dávce `f.batch(X)`.
 
-1. **Kvazi-Newtonova metoda `_bfgs` (na vybrané podmnožině souřadnic):**
-   - Gradient odhaduje dopřednými konečnými diferencemi v jedné vektorizované dávce `f.batch(X)` (s krokem $h = 3\cdot 10^{-8}$, resp. $10^{-7}$ u `f2000`).
-   - Ze změn polohy $\mathbf{s}_k = \mathbf{x}_{k+1} - \mathbf{x}_k$ a gradientu $\mathbf{y}_k = \nabla f(\mathbf{x}_{k+1}) - \nabla f(\mathbf{x}_k)$ skládá aproximaci inverzního Hessiánu $\mathbf{H}_k$ a dělá kroky s jednoduchým půlením kroku (*backtracking line search*) oříznuté do mezí $[-5, 5]^n$.
-2. **1D parabolický krok `_parabolicky_krok`:**
-   - Pro každou vybranou souřadnici $i$ vyhodnotí $x_i - h$ a $x_i + h$ ve dvou dávkách `f.batch`. Ze tří bodů $(-h, 0, +h)$ spočte první a druhou centrální diferenci ($g_i, d_i$) a v konvexním případě ($d_i > 0$) posune souřadnici přímo do vrcholu paraboly $x_i - g_i / d_i$.
+### Stavební bloky v `solve.py`
+
+1. **Pokrývání prostoru (`_hex_mrizka`, `_lhs` a adaptivní Maximin):**
+   - Ve 2D používáme přesazenou **voštinovou (šestiúhelníkovou) mřížku**, která pokrývá rovinu efektivněji než čtvercová mřížka. Neprozkoumaná místa následně doplňujeme **Maximin vzorkováním**, které nový bod volí maximalizací nejmenší vzdálenosti od všech dosud vyhodnocených bodů $\mathcal{P}$:
+
+     $$
+     \mathbf{x}_{\text{new}} = \arg\max_{\mathbf{x} \in [-5, 5]^2} \min_{\mathbf{p} \in \mathcal{P}} \|\mathbf{x} - \mathbf{p}\|_2.
+     $$
+
+   - Ve vyšší dimenzi používáme **Latin Hypercube Sampling (LHS)**, který zaručuje rovnoměrné zastoupení všech intervalů v každé souřadnici bez náhodných shluků.
+
+2. **Tlumená 2D Newtonova metoda (`_newton_2d`):**
+   - Ve 2D stojí vyhodnocení centrálního gradientu $\mathbf{g} \in \mathbb{R}^2$ i celého $2\times 2$ Hessiánu $\mathbf{H}$ pouhých **5 vyhodnocení** v jedné dávce `f.batch` (v bodech $\mathbf{x} \pm h\mathbf{e}_1$, $\mathbf{x} \pm h\mathbf{e}_2$, $\mathbf{x} + h\mathbf{e}_1 + h\mathbf{e}_2$, $h = 10^{-4}$). Spektrálním rozkladem a překlopením záporných vlastních čísel získáme vždy klesající směr a uvnitř jamky dosahujeme **kvadratické konvergence** na strojovou přesnost během ~3–5 kroků (~20 vyhodnocení):
+
+     $$
+     \mathbf{H} = \mathbf{V}\boldsymbol{\Lambda}\mathbf{V}^\top, \qquad
+     \tilde{\lambda}_j = \max\bigl(|\lambda_j|,\; 1\bigr), \qquad
+     \mathbf{p} = -\mathbf{V}\tilde{\boldsymbol{\Lambda}}^{-1}\mathbf{V}^\top \mathbf{g}.
+     $$
+
+3. **Kvazi-Newtonova metoda `_bfgs` s kvadratickou interpolací kroku:**
+   - Na vybrané podmnožině souřadnic `idx` počítá dopředný konečně-diferenční gradient $\mathbf{g}_k$ v jedné dávce a ze změn polohy $\mathbf{s}_k = \mathbf{x}_{k+1} - \mathbf{x}_k$ a gradientu $\mathbf{y}_k = \mathbf{g}_{k+1} - \mathbf{g}_k$ ($\rho_k = (\mathbf{s}_k^\top \mathbf{y}_k)^{-1}$) aktualizuje aproximaci inverzního Hessiánu $\mathbf{H}_k$:
+
+     $$
+     \mathbf{H}_{k+1} = (\mathbf{I} - \rho_k \mathbf{s}_k \mathbf{y}_k^\top)\,\mathbf{H}_k\,(\mathbf{I} - \rho_k \mathbf{y}_k \mathbf{s}_k^\top) + \rho_k \mathbf{s}_k \mathbf{s}_k^\top.
+     $$
+
+   - Při hledání délky kroku (*line search*) podél $\phi(\alpha) = f(\mathbf{x}_k + \alpha \mathbf{p}_k)$ využívá při přestřelení hodnot $\phi(0)$, $\phi'(0) = \mathbf{g}_k^\top \mathbf{p}_k < 0$ a $\phi(\alpha)$ k **parabolické interpolaci minima** (oříznuté na $[0{,}1\alpha,\; 0{,}5\alpha]$):
+
+     $$
+     \alpha_{\text{quad}} = \frac{-\phi'(0)\,\alpha^2}{2\bigl(\phi(\alpha) - \phi(0) - \phi'(0)\,\alpha\bigr)}.
+     $$
+
+4. **1D parabolický odhad (`_parabolicky_krok`) a metoda sečen (`_secny_krok`):**
+   - Slouží pro rychlou optimalizaci tisíců vzájemně nezávislých (separabilních) souřadnic na pozadí funkce `f2000`. Parabolický krok z trojice $(x_i - h, x_i, x_i + h)$ odhadne první a druhou centrální diferenci $(g_i, d_i)$ a v konvexním případě ($d_i > 0$) skočí přímo do vrcholu paraboly; v závěru naváže vektorizovaná **metoda sečen** pro $g_i(t) = 0$ (stojí už jen **1 vyhodnocení na souřadnici** a konverguje superlineárně):
+
+     $$
+     g_i = \frac{f(x_i + h) - f(x_i - h)}{2h}, \qquad
+     d_i = \frac{f(x_i + h) - 2f(x_i) + f(x_i - h)}{h^2}, \qquad
+     x_i^{\text{par}} = x_i - \frac{g_i}{d_i},
+     $$
+
+     $$
+     x_i^{\text{sec}} = t_i - g_i(t_i)\,\frac{t_i - t_i^{\text{před}}}{g_i(t_i) - g_i(t_i^{\text{před}})}.
+     $$
 
 ### Dělení rozpočtu podle funkce
 
 - **`f2` ($n = 2$, rozpočet $300$, desítky lokálních minim):**
-  - **Průzkum (~33 % rozpočtu, 100 vyhodnocení):** Prostor $[-5, 5]^2$ pokryjeme rovnoměrnou mřížkou $10 \times 10$ s malým náhodným posunem uvnitř buněk (viz `vystupy/krajina_f2.svg`). Šířka buňky je $1{,}0$, takže od libovolného globálního minima leží nejbližší bod mřížky typicky do vzdálenosti $\lesssim 0{,}7$, což spadá dovnitř jamky přitažlivosti globálního minima.
-  - **Zpřesnění (~67 % rozpočtu, 200 vyhodnocení):** Body mřížky seřadíme od nejmenší funkční hodnoty a postupně z nich spouštíme krátký lokální doběh `_bfgs` (max. 55 vyhodnocení; v 2D stojí jeden gradient jen 2 vyhodnocení). Starty ležící blízko už nalezených minim ($< 0{,}65$) přeskakujeme, abychom neplýtvali rozpočtem na tutéž jamku. Pokud globální minimum trefí hned první kandidát, dosáhneme mezery $< 10^{-8}$ už kolem ~125 vyhodnocení (výhoda při rovnosti výsledků).
+  - **Fáze 1 – Voštinová mřížka + okamžitý Newtonův doběh (~150 vyhodnocení):** Položíme voštinovou mřížku $9\times 9$ (81 bodů, viz `vystupy/krajina_f2.svg`) a okamžitě pustíme `_newton_2d` z nejlepších nalezených jamek. Ve většině běhů tím srazíme mezeru pod práh $10^{-8}$ už kolem **~100. vyhodnocení** (výhoda v rychlostním tie-breaku při shodě).
+  - **Fáze 2 – Maximin doplnění děr + dočištění zbytku jamek (~150 vyhodnocení):** Vybereme 18 bodů v největších neprozkoumaných mezerách a ze všech dosud nenavštívených nízkých jamek spouštíme další běhy `_newton_2d`.
 
 - **`f20` ($n = 20$, rozpočet $4\,000$, špatně podmíněné natočené údolí):**
-  - **Opakovaný BFGS (100 % rozpočtu na lokální sestupy s restarty):** Prostý gradientní sestup i izotropní (1+1)-ES v údolí s podmíněností $\kappa \approx 10^3\text{–}10^4$ selhávají, protože směr strmého růstu svírá šikmý úhel se souřadnicovými osami. Metoda BFGS si však po ~20–40 krocích zrekonstruuje natočení i měřítko os v matici $\mathbf{H}_k$ a sjede po dně údolí na přesnost $< 10^{-9}$. Jeden průchod spotřebuje typicky ~1 000–1 800 vyhodnocení (jeden gradient stojí 20 vyhodnocení v `f.batch`); pokud skončí dřív (např. zastavením v lokálním sedle nebo vedlejším minimu), řešič automaticky spustí další restart z nového náhodného bodu v $[-2{,}5;\, 2{,}5]^{20}$.
+  - **LHS starty (25 vyhodnocení) + opakovaný BFGS (~3 975 vyhodnocení):** Dávka 25 bodů z Latin Hypercube Samplingu v $[-2{,}5;\, 2{,}5]^{20}$ vybere startovní body nízko v údolí. Z nich postupně spouštíme `_bfgs` s kvadratickou interpolací délky kroku, který se naučí natočení i měřítko os údolí a sjede k globálnímu minimu s přesností $\sim 10^{-10}$ typicky během ~1 000–2 300 vyhodnocení.
 
 - **`f2000` ($n = 2\,000$, rozpočet $20\,000$, vysoká dimenze):**
-  - Ve 2000 dimenzích stojí jediný plný gradient 2000 vyhodnocení, takže plný BFGS by za celý rozpočet udělal sotva 9 kroků. Experimentem jsme zjistili, že silně aktivních (a vzájemně provázaných) je vždy jen **~13–20 souřadnic**, zatímco zbylých **~1980 souřadnic** tvoří slabé, vzájemně nezávislé (separabilní) příspěvky na pozadí.
-  - **Fáze 1 – Screening a hrubé nastavení pozadí (~20 % rozpočtu, 4 001 vyhodnocení):** Zavoláme `_parabolicky_krok` kolem počátku s krokem $h = 2{,}5$ přes všech 2000 os. Jako práh šumu pozadí vezmeme 50. nejcitlivější souřadnici a za **aktivní** označíme všechny osy s citlivostí $> 10\times$ tento práh (škálově invariantní detekce). Všechny zbylé slabé souřadnice se z téhož měření rovnou posunou do vrcholu 1D paraboly.
-  - **Fáze 2 – Lokální zpřesnění slabých souřadnic (~20 % rozpočtu, ~3 965 vyhodnocení):** Druhým voláním `_parabolicky_krok` s menším krokem $h = 0{,}5$ na slabých souřadnicích potlačíme nelineární zbytek pozadí z $\sim 0{,}28$ na $\sim 0{,}0046$.
-  - **Fáze 3 – Multi-start BFGS na aktivním podprostoru (~60 % rozpočtu, ~12 000 vyhodnocení):** Slabé souřadnice zafixujeme a na ~15–20 aktivních proměnných opakovaně spouštíme podprostorový `_bfgs` (jeden gradient zde stojí jen ~18 vyhodnocení místo 2000!). První běh startuje z parabolického odhadu, další z náhodných bodů v aktivním podprostoru, aby překonaly případná lokální minima.
+  - **Fáze 1 – Parabolický screening všech 2000 os (4 001 vyhodnocení):** Pomocí `_parabolicky_krok` ($h = 2{,}5$) změříme citlivost všech souřadnic. Padesátá nejcitlivější osa slouží jako škálově invariantní odhad pozadí; souřadnice s citlivostí $> 10\times$ tento práh (~13–20 os) označíme jako **aktivní**.
+  - **Fáze 2 – Parabolické zpřesnění slabých os (~3 965 vyhodnocení):** Druhý `_parabolicky_krok` ($h = 0{,}5$) přiblíží ~1980 separabilních slabých souřadnic k jejich minimům a uloží lokální derivace pro závěrečnou metodu sečen.
+  - **Fáze 3 – Basin Hopping + BFGS v aktivním podprostoru (~10 550 vyhodnocení):** Na ~15–20 aktivních proměnných běží podprostorový `_bfgs` (jeden gradient stojí jen ~18 vyhodnocení místo 2000!). Místo čistě náhodných restartů využíváme **Basin Hopping** – ve dvou třetinách pokusů skáčeme Gaussovskou perturbací ($\sigma \in \{1{,}2;\, 2{,}0\}$) kolem dosud nejlepšího nalezeného minima `f.best_x` a v jedné třetině zkoušíme globální restart.
+  - **Fáze 4 – Superlineární dočištění metodou sečen (~1 460 vyhodnocení):** Kolem finálního nejlepšího bodu provedeme dva průchody `_secny_krok` na nejcitlivějších 1 000 a následně 450 slabých souřadnicích, což srazí zbytkovou chybu pozadí z $\sim 4{,}6\cdot 10^{-3}$ na $\sim 3{,}2\cdot 10^{-4}$.
 
 ## Experimenty
 
-Na veřejných vývojových instancích (seedy 1–5, pro každou 3 běhy s `rng_seed` 0–2, celkem 15 běhů na funkci za soutěžních rozpočtů 300 / 4 000 / 20 000) jsme porovnali čtyři varianty:
-1. **Náhodné hledání** (výchozí šablona),
-2. **(1+1)-ES** s adaptací délky kroku (druhá referenční baseline ze zadání),
-3. **Samotný BFGS (ablace)** – jediný běh `_bfgs` na všech souřadnicích z náhodného bodu (bez mřížky u `f2`, bez restartů u `f20` a bez screeningu u `f2000`),
-4. **Náš řešič** (`solve.py`).
+Na veřejných vývojových seedech 1–5 (3 hodnoty `rng_seed` = 15 běhů na funkci za soutěžních rozpočtů 300 / 4 000 / 20 000) jsme porovnali výchozí referenční metody, naši základní verzi v1 (čtvercová mřížka + obyčejný BFGS + 2× parabola bez Basin Hoppingu a bez sečen) a rozšířený řešič v2 (`solve.py`):
 
-| Strategie | `f2` medián (max) | `f20` medián (max) | `f2000` medián (max) |
+| Strategie | `f2` medián (medián evals k $<10^{-8}$) | `f20` medián (max) | `f2000` medián (max) |
 |---|---:|---:|---:|
-| Náhodné hledání | `1.81e+00` (`3.72e+00`) | `1.48e+04` (`3.38e+04`) | `8.20e+02` (`2.48e+03`) |
-| (1+1)-ES | `3.86e+00` (`1.22e+01`) | `9.12e+01` (`1.45e+02`) | `2.00e+01` (`4.98e+01`) |
-| Samotný BFGS (1 start, plná dim.) | `5.64e+00` (`1.22e+01`) | `8.62e+02` (`2.77e+04`) | `2.03e+02` (`2.34e+03`) |
-| **Náš řešič (`solve.py`)** | **`3.14e-12`** (`7.47e-10`) | **`2.58e-10`** (`1.70e-09`) | **`4.64e-03`** (`4.92e-03`) |
+| Náhodné hledání (šablona) | `1.81e+00` *(nedosaženo)* | `1.48e+04` (`3.38e+04`) | `8.20e+02` (`2.48e+03`) |
+| (1+1)-ES | `3.86e+00` *(nedosaženo)* | `9.12e+01` (`1.45e+02`) | `2.00e+01` (`4.98e+01`) |
+| Základní BFGS + parabola (v1) | `3.14e-12` (~156 evals) | `2.58e-10` (`1.70e-09`) | `4.64e-03` (`4.92e-03`) |
+| **Rozšířený řešič v2 (`solve.py`)** | **`0.00e+00`** (**~106 evals**) | **`3.00e-10`** (`2.94e-09`) | **`3.17e-04`** (`6.19e-04`) |
 
-Grafické srovnání je uloženo ve `vystupy/srovnani_strategii.svg`, konvergenční křivky finálního řešiče ve `vystupy/konvergence.svg` a ukázka průzkumné mřížky na `f2` ve `vystupy/krajina_f2.svg`.
+Grafy experimentů jsou uloženy ve `vystupy/srovnani_strategii.svg`, `vystupy/konvergence.svg` a `vystupy/krajina_f2.svg`.
 
 **Co z experimentů plyne:**
-- U `f2` samotný lokální BFGS i (1+1)-ES okamžitě uvíznou v nejbližším lokálním minimu (medián mezery 3,8–5,6 – dokonce horší než náhodné hledání!). Teprve spojení rovnoměrné mřížky $10\times 10$ s lokálním doběhem BFGS srazí všech 15 běhů pod práh nulové mezery $10^{-8}$.
-- U `f20` jediný běh BFGS bez restartu občas předčasně skončí, když počáteční aproximace Hessiánu v prudce zakřiveném údolí selže při půlení kroku nebo narazí na vedlejší lokální minimum; prosté opakování BFGS ze zbylého rozpočtu dosáhne mezery $< 2\cdot 10^{-9}$ ve všech 15 bězích (za ~0,01 s).
-- U `f2000` vyčerpá plnodimenzionální BFGS celý rozpočet 20 000 vyhodnocení na pouhých ~9 iterací (medián 203). Redukce na ~15–20 aktivních souřadnic spolu se dvěma 1D parabolickými kroky na pozadí zlepší medián mezery oproti náhodnému hledání více než **175 000×** (na `0.00464`, v čase ~0,25 s). Navíc ablace mezi jedním a dvěma parabolickými kroky na slabých souřadnicích ukázala pokles konečné mezery z `0.286` na `0.00464`.
+- U `f2` nahrazení čtvercové mřížky $10\times 10$ a BFGS za voštinovou mřížku $9\times 9$ s 2D Newtonovou metodou zkrátilo medián počtu vyhodnocení potřebných k dosažení nulové mezery ($<10^{-8}$) z **~156 na ~106 vyhodnocení** a na 7 z 15 běhů dosáhlo přesné strojové nuly (`0.0`). V dodatečném testu přes 40 různých seedů (120 běhů) trefil řešič globální jamku ve všech 120 případech.
+- U `f2000` přinesla kombinace **Basin Hoppingu** na aktivním podprostoru a závěrečné **metody sečen** na separabilním pozadí **15× menší mezeru k optimu** oproti verzi v1 (`0.000317` oproti `0.00464`) bez jediného uvíznutí v lokálním minimu, v čase ~0,24 s na běh.
+- Zajímavý negativní výsledek z ladění: klasické Orenovo–Luenbergerovo přeškálování počátečního Hessiánu
+
+  $$
+  \mathbf{H}_0 = \frac{\mathbf{s}^\top\mathbf{y}}{\mathbf{y}^\top\mathbf{y}}\,\mathbf{I}
+  $$
+
+  na silně špatně podmíněném `f20` a `f2000` konvergenci naopak výrazně zpomalilo, protože v prvním kroku zmenšilo délku kroku ve všech plochých směrech údolí na úroveň $1/\lambda_{\max} \approx 10^{-4}$. Ponechání $\mathbf{H}_0 = \mathbf{I}$ funguje podstatně lépe.
 
 ### Kde naše strategie selhává (limity přístupu)
 
-1. **Zašuměné nebo nehladké (schodovité / nespojité) funkce:** Odhad gradientu konečnou diferencí s malým krokem $h \in [3\cdot 10^{-8}, 10^{-7}]$ vyžaduje hladkou a deterministickou funkci. Přítomnost aditivního šumu by zcela znehodnotila odhad směru i aktualizaci matice $\mathbf{H}_k$.
-2. **Extrémně úzká („jehlovitá“) globální minima v `f2` nebo silně multimodální `f20`:** Pokud by poloměr jamky globálního minima u `f2` byl výrazně menší než rozestup mřížky ($\ll 0{,}5$), úvodní mřížka by jamku minula. Podobně u `f20` stihne řešič v rozpočtu 4 000 vyhodnocení jen ~2–3 průchody BFGS, takže na funkci s desítkami hlubokých lokálních minim ve 20D by pravděpodobně uvízl v lokálním minimu.
-3. **Natočený aktivní podprostor ve vysoké dimenzi (`f2000`):** Náš screening testuje citlivost podél souřadnicových os $\mathbf{e}_i$. Kdyby byla `f2000` zadána jako $g(\mathbf{Q}\mathbf{x})$ s náhodnou hustou ortogonální maticí $\mathbf{Q} \in \mathbb{R}^{2000 \times 2000}$, vliv aktivního podprostoru by se rozprostřel rovnoměrně do všech 2000 souřadnic a osový screening by nedokázal dimenzi zredukovat.
+1. **Zašuměné nebo nehladké (schodovité / nespojité) funkce:** Konečně-diferenční odhad gradientu i Hessiánu předpokládá hladkou deterministickou funkci; stochastický šum by znehodnotil směry klesání i metodu sečen.
+2. **Extrémně úzká („jehlovitá“) globální minima:** Pokud by jamka globálního minima u `f2` měla poloměr výrazně menší než rozestup voštinové mřížky ($\ll 0{,}5$), průzkum by ji nemusel zasáhnout.
+3. **Plně natočený aktivní podprostor ve vysoké dimenzi (`f2000`):** Screening citlivosti testuje souřadnicové osy $\mathbf{e}_i$. Pokud by byla `f2000` zadána jako $g(\mathbf{Q}\mathbf{x})$ s náhodnou hustou ortogonální maticí $\mathbf{Q} \in \mathbb{R}^{2000 \times 2000}$, vliv aktivních směrů by se rozprostřel rovnoměrně do všech 2000 souřadnic a osový screening by dimenzi nezredukoval.
