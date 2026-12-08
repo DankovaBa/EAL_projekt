@@ -20,6 +20,7 @@ uv run --project bonus-B04 python bonus-B04/reseni.py
 2. **LP relaxaci a dvě zaokrouhlení** pro Cajalův obraz. Na mřížce 40 × 40 jsme minimalizovali aditivní L1 chybu při 0 ≤ wⱼ ≤ 1 a Σwⱼ ≤ 2 000. Zaokrouhlovali jsme prahem 0,5 a výběrem vah nejbližším zaokrouhlenému součtu LP řešení. Zaokrouhlené nitě jsme následně vykreslili saturovaným modelem a změřili jejich plnou MAE.
 3. **Souvislou nit** pro Cajalův obraz. Po první globálně nejlepší tětivě jsme povolili jen další tětivy navazující na aktuální hřebík. Vyzkoušeli jsme oba směry začátku a ponechali cestu s nižší plnou MAE.
 4. **Počet hřebíků a krytí α** pro Cajalův obraz. Změnili jsme počet hřebíků z 180 na 120 a 240 a α z 0,06 na 0,03 a 0,09. Také jsme změřili bílou nit na černém podkladu; v tomto případě jsme fitovali jas cílového obrázku.
+5. ** Pozorování ruznych snímek a ich srovnání ** Fotografie obličeje obsahuje velké, plynulé plochy světla a stínu, které lze dobře přiblížit překryvem dlouhých tětiv. Kresba neuronu je tvořená tenkými, větvícími se čarami. Tětivy jsou rovné a musí spojovat hřebíky vzdálené alespoň 10 pozic, takže jemné větve nelze snadno vykreslit bez vzniku dalších nežádoucích čar. Rozmazání a optimalizace na rastru 40 × 40 navíc potlačují část detailů.
 
 ## Výsledky hlavního běhu
 
