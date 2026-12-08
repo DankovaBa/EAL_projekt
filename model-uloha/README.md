@@ -58,6 +58,8 @@ Pro přehledný zápis lineární účelové funkce označíme konstantní souč
   \end{aligned}$$
   Protože $\lambda > 0$ a minimalizujeme, platí v každém optimu $z_{ij} = \max(x_i - x_j, x_j - x_i) = |x_i - x_j|$ (nezápornost $z_{ij} \ge 0$ již plyne ze součtu obou hranových nerovností).
 
+  **Co omezení znamenají pro masku.** Dvě hranové nerovnosti pokrývají oba směry rozdílu mezi sousedními pixely. V černobílé masce tak dvojice se stejnou hodnotou přispěje k energii nulou a dvojice na rozhraní jádra a pozadí přispěje právě $\lambda$. Model tím zvýhodňuje kratší hranici, ale připouští i několik oddělených oblastí. Meze $0 \le x_i \le 1$ dovolují také částečnou příslušnost pixelu. Po přidání přesné plochy například dvě hodnoty $0{,}5$ splní stejnou část součtu jako jeden celý pixel jádra. K vynucení černobílého výsledku s danou plochou slouží podmínka $x_i \in \{0,1\}$ v upraveném modelu.
+
 ---
 
 ### Upravené modely (požadavek na plochu a černobílou masku)
