@@ -1,0 +1,14 @@
+[project]
+name = "bonus-b04-exhaustive"
+version = "0.1.0"
+description = "Deterministic exhaustive greedy string-art optimization for B04"
+requires-python = ">=3.10"
+dependencies = [
+  "numpy>=1.24",
+  "Pillow>=10.0",
+  "matplotlib>=3.7",
+  "scipy>=1.13",
+]
+
+[tool.uv]
+package = false

@@ -1,0 +1,33 @@
+{
+  "motiv": "cajal",
+  "model_lp": "min ||A w - d||_1, 0<=w<=1, sum(w)<=K; aditivni kryti bez saturace",
+  "rastr": "40x40",
+  "pocet_tetiv": 14490,
+  "pocet_pixelu_v_kruhu": 1228,
+  "K_max": 2000,
+  "lp_status": "Optimization terminated successfully. (HiGHS Status 7: Optimal)",
+  "lp_objektivni_mae_suma": 38.96106785149354,
+  "suma_w": 1389.4291878148997,
+  "fractionality_tolerance": 1e-06,
+  "zlomkove_w": 828,
+  "nenulove_w": 1830,
+  "zaokrouhleni_a_full_resolution_score": {
+    "random_2000": {
+      "pocet_niti": 2000,
+      "mae_po_rozmazani": 0.21362363166898254
+    },
+    "lp_threshold_0_5": {
+      "pocet_niti": 1375,
+      "mae_po_rozmazani": 0.1343700302743472
+    },
+    "lp_top_round_sum": {
+      "pocet_niti": 1389,
+      "mae_po_rozmazani": 0.13248380140780502
+    },
+    "greedy_exhaustive": {
+      "pocet_niti": 1948,
+      "mae_po_rozmazani": 0.0835330177836061
+    }
+  },
+  "cas_lp_s": 16.546214799862355
+}

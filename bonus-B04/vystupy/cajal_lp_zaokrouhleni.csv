@@ -1,0 +1,5 @@
+metoda,pocet_niti,MAE_po_rozmazani_sigma_1
+random_2000,2000,0.21362363
+lp_threshold_0_5,1375,0.13437003
+lp_top_round_sum,1389,0.13248380
+greedy_exhaustive,1948,0.08353302

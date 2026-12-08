@@ -1,0 +1,8 @@
+{
+  "N_px": 160,
+  "pocet_hrebiku": 180,
+  "min_rozestup_hrebiku": 10,
+  "kryti_nite_alfa": 0.06,
+  "K_max_niti": 2000,
+  "sigma_hodnoceni_px": 1.0
+}
