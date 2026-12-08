@@ -85,6 +85,8 @@ mohl tiše testovat kód druhé úlohy.
 
 ## Použití AI
 
-*Doplňte: s čím vám AI pomohla (kód, formulace modelu, texty, ladění) a
-jak jste její výstupy ověřili. Použití AI je povolené (očekává se i použití AI agentů); obhajujete
-společně, ale každý člen týmu musí rozumět všem třem částem.*
+Z pohledu samotných výstupů udělaly AI nástroje a agenti (Codex a Antigravity) prakticky všechno – od orientace v zadání a formulace modelu přes texty až po samotný kód a jeho ladění. Kódu nakonec nebylo tolik, ale projekt byl zadán natolik široce, že se na něj podle nás bez širokého zapojení AI ani rozumně odpovědět nedá.
+Naše práce se tak změnila v nekonečné promptování, balancování s usage quotas a kontextovým oknem a promazávání balastu. Z pohledu studenta je tento přístup trochu depresivní – oproti vlastní cesty, jsme měli často pocit, že nám vlak tempa projektu ujel a my se jen snažíme udržet nad celkem kontrolu. Možná je to ale jen prostě nejasná doba jak to vlastně má všechno vypadat. Ale fér přiznat že v každém případě bychom k AI použití asi stejně sklouzli...
+
+Ověřování výstupů proto spočívalo hlavně v neustálých diskuzích o metodologii. Nechávali jsme si od AI použité metody a kroky opakovaně vysvětlovat, zpětně ji konfrontovali se zadáním, testovali funkčnost (nebo spíš i ji nechali testovat funkčnost) a vraceli ji z různých slepých uliček a over-confident tvrzení. Ale dost možná je to nakonec stejně nějak špatně. Přínosem tohoto stylu práce tak možná nakonec bylo, že jsme se o metodách alespoň něco dozvěděli právě tím, že jsme se AI dokola ptali, co a proč vlastně dělá. Díky těmto zpětným revizím a společnému rozebírání výsledků v týmu  částem projektu rámcově snad rozumíme a nějak ji obhájíme.
+
