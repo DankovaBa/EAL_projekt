@@ -35,6 +35,7 @@ class VysledekModelu:
     pocet_zlomkovych: int          # Počet pixelů s neceločíselnou hodnotou v (0, 1)
     zlomkove_hodnoty: np.ndarray   # Unikátní neceločíselné hodnoty v masce (zaokrouhlené na 4 des. místa)
     uspech: bool                   # Zda řešič skončil optimálním řešením
+    mip_gap: float | None = None   # Relativní mezera hlášená HiGHS pro MILP
 
 
 def nacti_instanci(cesta: str | Path) -> dict:
@@ -298,7 +299,9 @@ def vyres_model(
 
     # Nastavení algoritmu řešiče HiGHS (u LP umožňujeme volbu simplex vs. vnitřní bod)
     highs_volby: dict[str, object] = {"output_flag": False}
-    if not celociselne:
+    if celociselne:
+        highs_volby.update(mip_rel_gap=0.0, mip_abs_gap=0.0)
+    else:
         if metoda_lp in ("simplex", "highs-ds"):
             highs_volby["solver"] = "simplex"
         elif metoda_lp in ("ipm", "highs-ipm"):
@@ -316,8 +319,12 @@ def vyres_model(
     if uloha.status not in (cp.OPTIMAL, cp.OPTIMAL_INACCURATE) or x.value is None:
         raise RuntimeError(f"Řešič nenalezl optimální řešení (stav: {uloha.status}).")
 
+    mip_gap = None
     maska = np.clip(np.asarray(x.value, dtype=np.float64), 0.0, 1.0)
     if celociselne:
+        mip_gap = float(uloha.solver_stats.extra_stats.mip_gap)
+        if uloha.status != cp.OPTIMAL or not (0.0 <= mip_gap <= 1e-10):
+            raise RuntimeError(f"HiGHS nepotvrdil optimum MILP (stav: {uloha.status}, mezera: {mip_gap}).")
         maska = np.rint(maska)
     else:
         # Očištění numerického šumu řešiče (např. 1e-15 -> 0.0)
@@ -338,6 +345,7 @@ def vyres_model(
         pocet_zlomkovych=int(zlomkove.sum()),
         zlomkove_hodnoty=zlomkove_hodnoty,
         uspech=True,
+        mip_gap=mip_gap,
     )
 
 
@@ -361,7 +369,8 @@ def zaokrouhli_serazenim(
 
     # Lexikografické seřazení: hlavní klíč x_lp, pomocný klíč jas obrazu (pro mu1 > mu0 větší jas = menší cena jádra)
     smer_jasu = 1.0 if mu1 >= mu0 else -1.0
-    poradi = np.lexsort((-smer_jasu * obraz.ravel(), -x_lp.ravel()))
+    # Na jedné šedé hladině má rozhodovat jas i při numerickém šumu LP.
+    poradi = np.lexsort((-smer_jasu * obraz.ravel(), -np.round(x_lp.ravel(), 10)))
 
     maska_1d = np.zeros(obraz.size, dtype=np.float64)
     maska_1d[poradi[:cilova_plocha]] = 1.0
