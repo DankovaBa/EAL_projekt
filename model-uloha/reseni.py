@@ -165,13 +165,9 @@ def analyzuj_volbu_lambda(soubory_instanci: list[Path]) -> list[dict]:
             a_min, a_max = math.ceil((1.0 - TOLERANCE_PLOCHY) * a), math.floor((1.0 + TOLERANCE_PLOCHY) * a)
             if lam == 0.0:
                 vysl = prahovani(inst["obraz"], inst["mu0"], inst["mu1"])
-                vysl_tol = zaokrouhli_serazenim(
-                    (inst["obraz"] - inst["mu0"]) ** 2 - (inst["obraz"] - inst["mu1"]) ** 2,
-                    inst["obraz"], inst["mu0"], inst["mu1"], 0.0, a_min, a_max,
-                )
             else:
                 vysl = vyres_model(inst["obraz"], inst["mu0"], inst["mu1"], lam)
-                vysl_tol = vyres_model(inst["obraz"], inst["mu0"], inst["mu1"], lam, a_min, a_max, celociselne=True)
+            vysl_tol = vyres_model(inst["obraz"], inst["mu0"], inst["mu1"], lam, a_min, a_max, celociselne=True)
             iou_hlavni.append(spocitej_iou(vysl.maska, inst["pravda"]))
             pomer_pl_hlavni.append(vysl.plocha / a)
             iou_plocha_tol.append(spocitej_iou(vysl_tol.maska, inst["pravda"]))
@@ -289,6 +285,7 @@ def vyhodnot_9_instanci(soubory_instanci: list[Path]) -> tuple[list[dict], dict]
             "E_heur_hladova_A": round(v_hlad_presna.energie, 4),
             "IoU_heur_hladova_A": round(spocitej_iou(v_hlad_presna.maska, pravda), 4),
             "E_MILP_presna_A": round(v_milp_presna.energie, 4),
+            "mip_gap_presna_A": v_milp_presna.mip_gap,
             "IoU_MILP_presna_A": round(spocitej_iou(v_milp_presna.maska, pravda), 4),
             "apriorni_mez_hladova_A": round(v_hlad_presna.energie - v_lp_presna.energie, 4),
             "skutecna_chyba_hladova_A": round(v_hlad_presna.energie - v_milp_presna.energie, 4),
@@ -304,6 +301,7 @@ def vyhodnot_9_instanci(soubory_instanci: list[Path]) -> tuple[list[dict], dict]
             "E_heur_hladova_tol5": round(v_hlad_tol.energie, 4),
             "IoU_heur_hladova_tol5": round(spocitej_iou(v_hlad_tol.maska, pravda), 4),
             "E_MILP_tol5": round(v_milp_tol.energie, 4),
+            "mip_gap_tol5": v_milp_tol.mip_gap,
             "IoU_MILP_tol5": round(spocitej_iou(v_milp_tol.maska, pravda), 4),
             # Poctivost srovnání (nepřesný odhad biologa ±8 %)
             "IoU_odhad_minus8pct": round(spocitej_iou(v_milp_pod.maska, pravda), 4),

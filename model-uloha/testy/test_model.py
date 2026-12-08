@@ -7,6 +7,7 @@ Spuštění z kořene repozitáře:
 
 from __future__ import annotations
 
+import csv
 import math
 import sys
 from pathlib import Path
@@ -142,6 +143,7 @@ def test_mini_4x4_uplny_vycet_a_vsechny_plochy():
         zkontroluj_cernobile_reseni(v_hlad_a, obraz, mu0, mu1, lam, plocha_min=a, plocha_max=a)
 
         assert math.isclose(v_milp_a.energie, e_optimum, abs_tol=1e-9)
+        assert v_milp_a.mip_gap == pytest.approx(0.0, abs=1e-10)
         assert v_lp_a.energie <= e_optimum + 1e-9
         assert v_hlad_a.energie >= e_optimum - 1e-9
         # Vrcholové LP řešení s jedním rovnostním omezením smí mít nejvýše jednu zlomkovou hladinu alfa
@@ -180,7 +182,7 @@ def test_vliv_algoritmu_lp_simplex_vs_vnitrni_bod():
 
 
 def test_cmaranice_zachovavaji_celociselnost_lp():
-    """Ověří, že přidání čmáranic (fg/bg) neporuší totální unimodularitu LP."""
+    """Ověří binární masku a dodržení čmáranic v základním LP."""
     inst = nacti_instanci(SLOZKA_DAT / "instance" / "sim_3.npz")
     fg, bg = inst["fg"], inst["bg"]
     v_cm = vyres_model(inst["obraz"], inst["mu0"], inst["mu1"], lam=0.12, fg=fg, bg=bg, celociselne=False)
@@ -247,3 +249,19 @@ def test_metrika_iou():
     assert math.isclose(spocitej_iou(a, a), 1.0)
     assert math.isclose(spocitej_iou(a, ~a), 0.0)
     assert math.isclose(spocitej_iou(a, b), 1.0 / 3.0)
+
+
+def test_krivka_nulove_lambda_s_toleranci():
+    """Bez hranicové ceny lze bod v uloženém grafu ověřit seřazením datových úspor."""
+    iou = []
+    for cesta in sorted((SLOZKA_DAT / "instance").glob("*.npz")):
+        inst = nacti_instanci(cesta)
+        obraz, a = inst["obraz"], inst["plocha"]
+        uspora = (obraz - inst["mu0"]) ** 2 - (obraz - inst["mu1"]) ** 2
+        pocet = np.clip(np.count_nonzero(uspora > 0), math.ceil(0.95 * a), math.floor(1.05 * a))
+        maska = np.zeros(obraz.size, dtype=bool)
+        maska[np.argsort(-uspora.ravel())[:pocet]] = True
+        iou.append(spocitej_iou(maska.reshape(obraz.shape), inst["pravda"]))
+    with (ULOHA / "vystupy" / "zavislost_lambda.csv").open(encoding="utf-8") as soubor:
+        radek = next(r for r in csv.DictReader(soubor) if float(r["lambda"]) == 0.0)
+    assert float(radek["IoU_s_plochou_tol5pct_9_instanci"]) == round(float(np.mean(iou)), 4)
