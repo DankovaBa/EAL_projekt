@@ -13,6 +13,7 @@
 | `model-uloha/` | modelová úloha (M, přesný model LP/QP/MILP a řešič): M04 – Segmentace jader: spojitá úloha, která vrátí černobílý obraz |
 | `simulacni-uloha/` | simulační úloha (S, black box se simulátorem): S05 – Tetris: váhy, které vydrží i na nových hrách |
 | `blackbox/` | řešič společné black-box soutěže (`blackbox/solve.py`) |
+| `bonus-B09/` | vizuální bonus B09 – Evoluce autíček (`bonus-B09/reseni.py`, `bonus-B09/evoluce.gif`) |
 
 ```
 model-uloha/       reseni.py, README.md, data/, vystupy/, testy/test_model.py

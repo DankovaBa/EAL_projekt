@@ -19,6 +19,7 @@ dependencies = [
     "optuna>=4.0",
     # Modul black-box soutěže (wheel z vydání v OMM-public, viz níže).
     "omm-blackbox",
+    "pymunk>=7.4.0",
 ]
 
 [tool.uv]
