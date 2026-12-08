@@ -395,8 +395,9 @@ def uloz_graf_konvergence(
     """Uloží dvoupanelový graf konvergence metod a průběhu populace vítězné metody."""
     fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(12.2, 4.8), dpi=150)
 
-    barvy = ["#007f86", "#2b6cb0", "#d97706", "#6b7280"]
-    for v, barva in zip(vysledky_metod, barvy):
+    barvy = ["#0e9f6e", "#007f86", "#2b6cb0", "#d97706", "#6b7280"]
+    for i, v in enumerate(vysledky_metod):
+        barva = barvy[i % len(barvy)]
         ax1.plot(
             v["konvergence_evals"],
             v["konvergence_best"],

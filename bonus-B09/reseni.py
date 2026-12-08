@@ -28,6 +28,7 @@ from auticka import nahodny_genom, simuluj  # noqa: E402
 from optimalizace import (  # noqa: E402
     cmaes_evoluce,
     ga_evoluce,
+    memeticky_ga_evoluce,
     nahodne_hledani,
     zhodnot_na_tratich,
 )
@@ -66,6 +67,8 @@ def main() -> None:
         rozpocet = 160
         pop_ga = 20
         pop_cma = 16
+        rozpocet_mem = 320
+        pop_mem = 20
         gen_seedy = (0, 101)
         pop_gen = 12
         nevidene_seedy = list(range(1, 6))
@@ -73,6 +76,8 @@ def main() -> None:
         rozpocet = 1600
         pop_ga = 40
         pop_cma = 20
+        rozpocet_mem = 1600
+        pop_mem = 48
         gen_seedy = (0, 101, 102)
         pop_gen = 24
         nevidene_seedy = list(range(1, 11))
@@ -125,6 +130,15 @@ def main() -> None:
             pool=pool,
         )
 
+        # 4b) Paretův memetický GA (vzdálenost + rychlost) pro překonání bariéry 200 m
+        ga_mem = memeticky_ga_evoluce(
+            rozpocet=rozpocet_mem,
+            pop_size=pop_mem,
+            seeds=0,
+            rng_seed=44,
+            pool=pool,
+        )
+
         # 5) Vyhodnocení na hlavní trati i neviděných tratích seed=1..10
         hlavni_behy = [ga_str, ga_beh2, ga_beh3]
         nej_ga_beh = max(hlavni_behy, key=lambda r: r["nejlepsi_d"])
@@ -136,6 +150,7 @@ def main() -> None:
             ("CMA-ES (seed=0)", cma_res["nejlepsi_genom"]),
             ("GA strukturní (seed=0)", nej_ga_beh["nejlepsi_genom"]),
             ("GA generalista (multi-seed)", generalista["nejlepsi_genom"]),
+            ("GA memetický (>200 m)", ga_mem["nejlepsi_genom"]),
         ]
 
         srovnani_gen = []
@@ -160,11 +175,11 @@ def main() -> None:
         }
 
     # Vítěz na hlavní trati (seed=0) pro animaci
-    kandidati_vitez = [ga_str, ga_beh2, ga_beh3, cma_res]
+    kandidati_vitez = [ga_str, ga_beh2, ga_beh3, cma_res, ga_mem]
     vitez_animace = max(kandidati_vitez, key=lambda r: r["nejlepsi_d"])
 
     # 6) Statické grafy a GIF animace
-    metody_srovnani = [ga_str, cma_res, ga_naiv, rs_res]
+    metody_srovnani = [ga_mem, ga_str, cma_res, ga_naiv, rs_res]
     uloz_graf_konvergence(
         metody_srovnani,
         vitez=vitez_animace,
@@ -175,25 +190,31 @@ def main() -> None:
     modely_pro_tvar = [
         {"popis": f"Start max\nseed=0: {nej_start_d:.1f} m", "genom": nej_start_genom},
         {
-            "popis": f"GA běh 1\nseed=0: {ga_str['nejlepsi_d']:.1f} m",
-            "genom": ga_str["nejlepsi_genom"],
+            "popis": f"GA memetický\nseed=0: {ga_mem['nejlepsi_d']:.1f} m",
+            "genom": ga_mem["nejlepsi_genom"],
         },
         {
-            "popis": f"GA běh 2\nseed=0: {ga_beh2['nejlepsi_d']:.1f} m",
-            "genom": ga_beh2["nejlepsi_genom"],
+            "popis": f"GA běh 1\nseed=0: {ga_str['nejlepsi_d']:.1f} m",
+            "genom": ga_str["nejlepsi_genom"],
         },
         {
             "popis": f"CMA-ES\nseed=0: {cma_res['nejlepsi_d']:.1f} m",
             "genom": cma_res["nejlepsi_genom"],
         },
         {
-            "popis": f"GA generalista\nseed=0: {srovnani_gen[-1]['seed0']:.1f} m",
+            "popis": f"GA generalista\nseed=0: {srovnani_gen[5]['seed0']:.1f} m",
             "genom": generalista["nejlepsi_genom"],
         },
     ]
     uloz_graf_srovnani_aut(
         modely_pro_tvar,
-        srovnani_generalizace=[srovnani_gen[0], srovnani_gen[3], srovnani_gen[4], srovnani_gen[5]],
+        srovnani_generalizace=[
+            srovnani_gen[0],
+            srovnani_gen[3],
+            srovnani_gen[4],
+            srovnani_gen[5],
+            srovnani_gen[6],
+        ],
         vystup_png=vystupy_dir / "srovnani_aut.png",
     )
 

@@ -3,6 +3,7 @@ import csv
 import json
 from pathlib import Path
 import numpy as np
+from evaluation import SIGNS
 
 ZDE = Path(__file__).resolve().parent
 VYSTUPY = ZDE / 'vystupy'
@@ -30,8 +31,9 @@ def poruseni(x):
         return float('inf')
     if w.shape != (8,) or not np.isfinite(w).all():
         return float('inf')
-    sizes = w * np.array([-1, 1, -1, -1, -1, -1, -1, -1])
-    return float(max(0., -sizes.min(), sizes.max() - 1.))
+    sizes = w * SIGNS
+    with np.errstate(over='ignore'):
+        return float(max(0., -sizes.min(), abs(sizes.sum() - 1.)))
 
 
 def kontrolni_seedy():
@@ -39,11 +41,13 @@ def kontrolni_seedy():
     return np.random.default_rng(20261202).choice(2**32, size=4500, replace=False)[-1000:] + 2**33
 
 
-def kontrola(x, sim, seedy=None):
+def kontrola(x, sim=None, seedy=None):
     """Konvence šablony: záporný průměr řad, menší hodnota je lepší."""
     violation = poruseni(x)
     if violation > TOL:
         return dict(hodnota=float('inf'), poruseni=violation)
+    if sim is None:
+        sim = nacti_simulator()
     seeds = kontrolni_seedy() if seedy is None else np.asarray(seedy)
     scores = np.concatenate([sim.hraj(x, seeds[i:i+50])['rady'] for i in range(0,len(seeds),50)])
     return dict(hodnota=-float(scores.mean()), poruseni=violation,
@@ -51,15 +55,17 @@ def kontrola(x, sim, seedy=None):
 
 
 def vyber(behy):
-    """CMA-ES, k=5 (jinak nejmenší dostupné k), nejvyšší průměr při ladění.
-    Při shodě nižší číslo běhu. Bez použití kontrolního skóre."""
-    pool = [b for b in behy if b['method']=='CMA-ES' and int(b['games_per_candidate'])>0]
-    if not pool:
-        raise ValueError('Chybí běhy CMA-ES.')
-    ks = {int(b['games_per_candidate']) for b in pool}
-    k = 5 if 5 in ks else min(ks)
-    return min((b for b in pool if int(b['games_per_candidate'])==k),
-               key=lambda b: (-float(b['train_mean']), int(b['run'])))
+    """Vybere mediánový běh konfigurace s nejvyšším mediánem interního holdoutu."""
+    groups = {}
+    for row in behy:
+        k = int(row['games_per_candidate'])
+        if k > 0 and row['train_mean'] != '':
+            groups.setdefault((row['method'], k), []).append(row)
+    if not groups:
+        raise ValueError('Chybí skóre optimalizačních běhů.')
+    best = max(groups.values(), key=lambda group: np.median([float(row['train_mean']) for row in group]))
+    ranked = sorted(best, key=lambda row: (float(row['train_mean']), int(row['run'])))
+    return ranked[(len(ranked) - 1) // 2]
 
 
 def vector(row):
@@ -79,7 +85,7 @@ def uloz(x, cesta, sim, **info):
     Path(cesta).write_text(json.dumps(record,ensure_ascii=False,indent=2,allow_nan=False)+'\n',encoding='utf-8')
 
 
-def nacti(cesta, sim):
+def nacti(cesta, sim=None):
     record=json.loads(Path(cesta).read_text(encoding='utf-8'))
     return record.pop('reseni'), record
 

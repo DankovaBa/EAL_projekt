@@ -1,7 +1,7 @@
 {
   "rezim": "plny",
   "rozpocet_na_beh": 1600,
-  "cas_s": 39.26,
+  "cas_s": 58.75,
   "start_ukaz_start": {
     "vzdalenosti_m": [
       26.52,
@@ -37,6 +37,33 @@
     }
   },
   "metody_seed0": [
+    {
+      "metoda": "GA memetický (rychlost + lokální doladění)",
+      "nejlepsi_d_m": 202.07,
+      "pouzity_rozpocet": 1584,
+      "genom": {
+        "paprsky_m": [
+          0.2249,
+          0.6631,
+          0.23,
+          1.6,
+          0.3197,
+          0.2612,
+          0.7133,
+          0.934
+        ],
+        "uhly_kol_rad": [
+          2.3535,
+          5.4758,
+          5.4758
+        ],
+        "polomery_kol_m": [
+          0.5703,
+          0.7662,
+          0.7663
+        ]
+      }
+    },
     {
       "metoda": "GA (strukturní + kruhový)",
       "nejlepsi_d_m": 194.41,
@@ -352,19 +379,39 @@
       "median_nevidene": 99.23619463863885,
       "min_nevidene": 72.19781214682294,
       "max_nevidene": 180.95793286549812
+    },
+    {
+      "nazev": "GA memetický (>200 m)",
+      "seed0": 202.07055055092908,
+      "nevidene": [
+        83.63282836790748,
+        100.17424758612891,
+        206.51279273677878,
+        209.37617793731323,
+        126.77381164278695,
+        105.71333213867793,
+        190.08028611380354,
+        156.54636060661076,
+        186.5740128390731,
+        98.43657325727021
+      ],
+      "prumer_nevidene": 146.38204232263507,
+      "median_nevidene": 141.66008612469886,
+      "min_nevidene": 83.63282836790748,
+      "max_nevidene": 209.37617793731323
     }
   ],
-  "vitez_animace": "GA (strukturní + kruhový)",
+  "vitez_animace": "GA memetický (rychlost + lokální doladění)",
   "gif": {
     "cesta": "evoluce.gif",
     "pocet_snimku": 147,
     "vybrane_generace": [
       1,
-      6,
-      14,
-      27,
-      40
+      5,
+      12,
+      23,
+      33
     ],
-    "velikost_mb": 3.95
+    "velikost_mb": 4.12
   }
 }

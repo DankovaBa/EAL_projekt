@@ -12,9 +12,17 @@ def nacti_reseni():
 
 import numpy as np
 import pytest
+
 import evaluation
-from evaluation import Evaluator, make_seeds, check_disjoint
+from evaluation import Evaluator, make_seeds, check_disjoint, to_simplex
 from random_search import random_search
+from s05_io import read_rows
+
+
+def test_to_simplex():
+    u = to_simplex([2.0, -1.0, 2.0, 0.0, 0.0, 0.0, 0.0, 0.0])
+    assert np.allclose(u, [0.5, 0.0, 0.5, 0.0, 0.0, 0.0, 0.0, 0.0])
+    assert np.allclose(to_simplex(np.zeros(8)), np.full(8, 1.0 / 8.0))
 
 
 def test_batch_layout_and_budget(monkeypatch):
@@ -61,7 +69,7 @@ def test_cem_budget_and_signs(monkeypatch):
     def fake_hraj(w, s):
         assert (w[:, 1] >= 0).all()
         assert (w[:, [0, 2, 3, 4, 5, 6, 7]] <= 0).all()
-        assert (np.abs(w) <= 1).all()
+        assert np.allclose(np.abs(w).sum(axis=1), 1.0)
         calls.append(w.copy())
         return {'rady': 10 + w[:, 1]}
     monkeypatch.setattr(evaluation, 'hraj', fake_hraj)
@@ -81,7 +89,7 @@ def test_cma_es_budget_and_reproducibility(monkeypatch):
     def fake_hraj(w, s):
         assert (w[:, 1] >= 0).all()
         assert (w[:, [0, 2, 3, 4, 5, 6, 7]] <= 0).all()
-        assert (np.abs(w) <= 1).all()
+        assert np.allclose(np.abs(w).sum(axis=1), 1.0)
         return {'rady': 10 - ((np.abs(w) - 0.2)**2).sum(axis=1)}
     monkeypatch.setattr(evaluation, 'hraj', fake_hraj)
     e = Evaluator([1, 2, 3], budget=100)
@@ -93,6 +101,33 @@ def test_cma_es_budget_and_reproducibility(monkeypatch):
     w2, score2, history2 = cma_es(e2, np.random.default_rng(42), population_size=6)
     np.testing.assert_array_equal(w, w2)
     assert score == score2 and history == history2
+
+
+def test_cma_es_updates_mean_on_final_generation(monkeypatch):
+    from cma_es import cma_es
+    def fake_hraj(w, s):
+        return {'rady': 10 + w[:, 1]}
+    monkeypatch.setattr(evaluation, 'hraj', fake_hraj)
+    e = Evaluator([1, 2], budget=12)
+    w, _, history = cma_es(e, np.random.default_rng(42), population_size=6, return_mean=True)
+    assert e.used == 12 and len(history) == 6
+    initial_w = np.full(8, 1.0 / 8.0) * evaluation.SIGNS
+    assert not np.allclose(w, initial_w)
+    assert (w[1] >= 0) and (w[[0, 2, 3, 4, 5, 6, 7]] <= 0).all()
+    assert np.isclose(np.abs(w).sum(), 1.0)
+
+
+def test_optuna_tpe_budget_and_simplex(monkeypatch):
+    from tpe import optuna_tpe
+    def fake_hraj(w, s):
+        assert (w[:, 1] >= 0).all()
+        assert (w[:, [0, 2, 3, 4, 5, 6, 7]] <= 0).all()
+        assert np.allclose(np.abs(w).sum(axis=1), 1.0)
+        return {'rady': 10 + w[:, 1]}
+    monkeypatch.setattr(evaluation, 'hraj', fake_hraj)
+    e = Evaluator([1, 2, 3], budget=25)
+    w, score, history = optuna_tpe(e, np.random.default_rng(42), n_startup_trials=3)
+    assert e.used == 24 and len(history) == 8 and np.isclose(np.abs(w).sum(), 1.0)
 
 
 def test_reflection():
@@ -110,20 +145,24 @@ def test_seed_plan_disjoint():
     np.testing.assert_array_equal(train, seed_plan(2026,10,20,200)[0])
 
 
-def test_experiment_pipeline(monkeypatch, tmp_path):
+@pytest.mark.parametrize('budget', [12, 100])
+def test_experiment_pipeline(monkeypatch, tmp_path, budget):
     reseni = nacti_reseni()
     monkeypatch.setattr(evaluation, 'hraj', lambda w,s: {'rady': np.arange(len(s)) % 10})
-    rows = reseni.experiment(12,[2,3],2,4,42,tmp_path)
-    assert len(rows)==16
-    assert all(r['games_used']==12 for r in rows if r['method'] in reseni.METHODS)
+    rows = reseni.experiment(budget,[2,3],2,4,42,tmp_path)
+    assert len(rows)==20
+    assert all(r['games_used']==budget for r in rows if r['method'] in reseni.METHODS)
     assert all(r['games_used']==0 for r in rows if r['method'] in reseni.BASELINES)
-    assert len(reseni.summarize(rows))==8
-    for name in ['runs.csv','summary.csv','test_games.csv','history.csv','seeds.npz','boxplot_test.png','boxplot_optimalizace.png','boxplot_rozdil.png','vliv_poctu_her.png','prubeh_optimalizace.png']:
+    assert len(reseni.summarize(rows))==10
+    history = read_rows(tmp_path/'history.csv')
+    holdout = 10 if budget == 100 else 0
+    assert max(int(row['games_used']) for row in history) == budget - holdout
+    for name in ['runs.csv','summary.csv','souhrn.csv','test_games.csv','history.csv','seeds.npz','boxplot_test.png','boxplot_optimalizace.png','boxplot_rozdil.png','vliv_poctu_her.png','prubeh_optimalizace.png','prubehy_jednotlivych_behu.png']:
         assert (tmp_path/name).stat().st_size>0
 
 
 def test_seed_experiment_budget_and_disjoint(monkeypatch):
-    from finale import one_run, RecordingEvaluator
+    from finale import one_run
     calls=[]
     def fake(w,s):
         calls.append(np.array(s))

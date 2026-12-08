@@ -16,6 +16,7 @@ jako balík; ``reseni.py`` se proto načítá ze souboru funkcí ``nacti_reseni`
 import importlib.util
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 ULOHA = Path(__file__).resolve().parents[1]
@@ -48,27 +49,42 @@ def test_ulozene_reseni_sedi_a_je_pripustne(uloha):
     x, info = reseni.nacti(reseni.RESENI, sim)
     znovu = reseni.kontrola(x, sim)
     assert znovu["poruseni"] <= reseni.TOL, "uložené řešení není přípustné"
+    assert znovu["n"] == info["kontrola"]["n"] == 1000
     assert znovu["hodnota"] == pytest.approx(info["kontrola"]["hodnota"], rel=RTOL, abs=RTOL), \
         "kontrola dává pro uložené řešení jinou hodnotu, než je zapsaná"
 
 
 def test_chybne_reseni(uloha):
     reseni, sim = uloha
-    for spatne in ([2., 0, 0, 0, 0, 0, 0, 0], [0, -0.5, 0, 0, 0, 0, 0, 0], [0]*7, [float('nan')]*8):
+    for spatne in ([2., 0, 0, 0, 0, 0, 0, 0], [-0.5, 0, 0, 0, 0, 0, 0, 0],
+                   [0, -1.0, 0, 0, 0, 0, 0, 0], [0]*8, [0]*7, [float('nan')]*8):
         assert reseni.kontrola(spatne, sim)["poruseni"] > reseni.TOL
+
+
+def test_skalovaci_invariance(uloha):
+    reseni, sim = uloha
+    w, _ = reseni.nacti(reseni.RESENI, sim)
+    seedy = reseni.kontrolni_seedy()[:20]
+    np.testing.assert_array_equal(sim.hraj(w, seedy)["rady"], sim.hraj(4 * np.asarray(w), seedy)["rady"])
 
 
 def test_vyber_nepouziva_kontrolu():
     r = nacti_reseni()
-    a=dict(method='CMA-ES',games_per_candidate=5,run=1,train_mean=50,test_mean=999)
-    b=dict(method='CMA-ES',games_per_candidate=5,run=2,train_mean=60,test_mean=0)
-    assert r.vyber([a,b]) is b
-    a['test_mean'],b['test_mean']=0,999
-    assert r.vyber([a,b]) is b
+    behy = [
+        dict(method='CMA-ES', games_per_candidate=4, run=1, train_mean=30, test_mean=999),
+        dict(method='CMA-ES', games_per_candidate=4, run=2, train_mean=40, test_mean=999),
+        dict(method='CMA-ES', games_per_candidate=4, run=3, train_mean=100, test_mean=999),
+        dict(method='CEM', games_per_candidate=4, run=1, train_mean=50, test_mean=0),
+        dict(method='CEM', games_per_candidate=4, run=2, train_mean=60, test_mean=0),
+        dict(method='CEM', games_per_candidate=4, run=3, train_mean=70, test_mean=0),
+    ]
+    assert r.vyber(behy) is behy[4]
+    for beh in behy:
+        beh['test_mean'] = 999 - beh['test_mean']
+    assert r.vyber(behy) is behy[4]
 
 
 def test_ucel_a_cena(uloha):
-    import numpy as np
     from types import SimpleNamespace
     r, _ = uloha
     sim=SimpleNamespace(hraj=lambda w,s: {'rady':np.full(len(s),7)})

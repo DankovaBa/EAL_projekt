@@ -7,6 +7,8 @@ Obsahuje:
       a kruhová adaptivní mutace úhlů modulo 2*pi
     * "naivni" – ablace s uniformním křížením po číslech a lineárním ořezem úhlů
 - cmaes_evoluce: CMA-ES v normalizovaném prostoru s rozvinutými (cyklickými) úhly kol
+- memeticky_ga_evoluce: Paretův memetický GA (vzdálenost + rychlost, hybridní inicializace
+  lehkého rozvoru a víceškálové řídké lokální doladění) pro překonání bariéry 200 m
 - zhodnot_na_tratich: vyhodnocení genomu na sadě tratí (např. neviděné seedy 1..10)
 """
 
@@ -39,6 +41,25 @@ def _eval_multi(args: tuple[np.ndarray, tuple[int, ...]]) -> float:
     """Worker funkce pro průměrnou vzdálenost přes více tratí."""
     genom, seeds = args
     return float(np.mean([simuluj(genom, seed=int(s)) for s in seeds]))
+
+
+def _eval_speed_single(args: tuple[np.ndarray, int]) -> tuple[float, float]:
+    """Worker vracející (vzdálenost, průměrnou rychlost postupu k nejzazšímu bodu)."""
+    genom, seed = args
+    d, z = simuluj(genom, seed=int(seed), zaznam=True)
+    if d <= 1.0 or len(z["t"]) < 2:
+        return float(d), 0.0
+    xs = z["karoserie"][:, 0] - z["karoserie"][0, 0]
+    idx = int(np.argmax(xs >= max(0.0, d - 0.15)))
+    t_reach = max(1.0, float(z["t"][idx]))
+    return float(d), float(d) / t_reach
+
+
+def _eval_speed_multi(args: tuple[np.ndarray, tuple[int, ...]]) -> tuple[float, float]:
+    """Worker vracející průměrné (vzdálenost, rychlost) přes více tratí."""
+    genom, seeds = args
+    res = [_eval_speed_single((genom, int(s))) for s in seeds]
+    return float(np.mean([r[0] for r in res])), float(np.mean([r[1] for r in res]))
 
 
 def vyhodnot_davku(
@@ -376,6 +397,173 @@ def cmaes_evoluce(
 
     return {
         "metoda": "CMA-ES (rozvinuté úhly)",
+        "generace": historie,
+        "konvergence_evals": konv_evals,
+        "konvergence_best": konv_best,
+        "nejlepsi_genom": nejlepsi_genom,
+        "nejlepsi_d": float(nejlepsi_d),
+        "rozpocet_pouzity": vyhodnoceno * cena,
+    }
+
+
+def _sample_lehky_rozvor(rng: np.random.Generator) -> np.ndarray:
+    """Fyzikálně informovaný vzorek: lehká karoserie s dlouhým rozvorem a většími koly."""
+    g = np.zeros(DELKA_GENOMU, dtype=float)
+    g[:POCET_PAPRSKU] = rng.uniform(0.20, 0.38, POCET_PAPRSKU)
+    a0 = int(rng.integers(0, 4))
+    a1 = (a0 + 4) % POCET_PAPRSKU
+    g[a0] = rng.uniform(1.25, 1.60)
+    g[a1] = rng.uniform(1.25, 1.60)
+    if rng.random() < 0.45:
+        g[(a0 + int(rng.choice([1, 2, 6, 7]))) % POCET_PAPRSKU] = rng.uniform(0.3, 0.9)
+    u0 = a0 * np.pi / 4.0
+    u1 = a1 * np.pi / 4.0
+    g[8] = u0 + rng.normal(0.0, 0.20)
+    g[9] = u1 + rng.normal(0.0, 0.20)
+    g[10] = (u1 if rng.random() < 0.6 else u0) + rng.normal(0.0, 0.55)
+    g[11] = rng.uniform(0.55, 0.90)
+    g[12] = rng.uniform(0.65, 0.90)
+    g[13] = rng.uniform(0.15, 0.65)
+    return oriz(g)
+
+
+def memeticky_ga_evoluce(
+    rozpocet: int = 4800,
+    pop_size: int = 48,
+    seeds: int | Sequence[int] = 0,
+    rng_seed: int = 44,
+    pool: mp.pool.Pool | None = None,
+) -> dict:
+    """Paretův memetický GA (vzdálenost + rychlost) s víceškálovým lokálním doladěním."""
+    rng = np.random.default_rng(rng_seed)
+    span = MEZE[:, 1] - MEZE[:, 0]
+    cena = _pocet_sim_na_jedince(seeds)
+    n_generaci = max(1, rozpocet // (pop_size * cena))
+
+    # Hybridní inicializace: polovina rovnoměrná z MEZE, polovina lehký dlouhý rozvor
+    populace = [
+        _sample_lehky_rozvor(rng) if i < pop_size // 2 else nahodny_genom(rng)
+        for i in range(pop_size)
+    ]
+
+    historie = []
+    konv_evals = []
+    konv_best = []
+    nejlepsi_d = -1.0
+    nejlepsi_genom = populace[0].copy()
+    vyhodnoceno = 0
+    elites: list[tuple[np.ndarray, float, float]] = []
+
+    def vyber_elity(polozky: list[tuple[np.ndarray, float, float]]) -> list[tuple[np.ndarray, float, float]]:
+        el: list[tuple[np.ndarray, float, float]] = []
+
+        def pridej_unikatni(serazene, limit: int, prah: float) -> None:
+            pridano = 0
+            for it in serazene:
+                if all(np.linalg.norm((it[0] - u[0]) / span) > prah for u in el):
+                    el.append(it)
+                    pridano += 1
+                if pridano >= limit:
+                    break
+
+        pridej_unikatni(sorted(polozky, key=lambda e: -e[1]), 8, 0.008)
+        prah_d = max(40.0, 0.72 * max(e[1] for e in polozky))
+        rychli = [e for e in polozky if e[1] >= prah_d]
+        pridej_unikatni(sorted(rychli, key=lambda e: -e[2]), 5, 0.015)
+        pridej_unikatni(sorted(polozky, key=lambda e: -(e[1] + 6.0 * e[2])), 4, 0.015)
+        return el
+
+    for gen_idx in range(n_generaci):
+        if isinstance(seeds, (int, np.integer)):
+            ulohy = [(np.asarray(g, dtype=float), int(seeds)) for g in populace]
+            worker = _eval_speed_single
+        else:
+            seeds_tuple = tuple(int(s) for s in seeds)
+            ulohy = [(np.asarray(g, dtype=float), seeds_tuple) for g in populace]
+            worker = _eval_speed_multi
+
+        if pool is not None and len(ulohy) > 1:
+            res = pool.map(worker, ulohy)
+        else:
+            res = [worker(u) for u in ulohy]
+
+        d = np.asarray([r[0] for r in res], dtype=float)
+        v = np.asarray([r[1] for r in res], dtype=float)
+
+        for g, val in zip(populace, d):
+            vyhodnoceno += 1
+            if val > nejlepsi_d:
+                nejlepsi_d = float(val)
+                nejlepsi_genom = g.copy()
+            konv_evals.append(vyhodnoceno * cena)
+            konv_best.append(nejlepsi_d)
+
+        historie.append(
+            _zaznam_generace(gen_idx, populace, d, nejlepsi_genom, nejlepsi_d, vyhodnoceno * cena)
+        )
+
+        kandidati = elites + [
+            (populace[i].copy(), float(d[i]), float(v[i])) for i in range(pop_size)
+        ]
+        elites = vyber_elity(kandidati)
+
+        if gen_idx == n_generaci - 1:
+            break
+
+        nova_pop = [elites[0][0].copy()]
+        if len(elites) > 1:
+            nova_pop.append(elites[1][0].copy())
+
+        # Víceškálové řídké lokální sondy kolem rozmanitých Paretových elit
+        for e in elites[: min(8, len(elites))]:
+            for sc in (0.001, 0.008, 0.035):
+                if len(nova_pop) >= pop_size:
+                    break
+                c = e[0].copy()
+                n_m = int(rng.choice([1, 1, 2, 2, 3, 4]))
+                idx_m = rng.choice(DELKA_GENOMU, size=n_m, replace=False)
+                for ii in idx_m:
+                    if POCET_PAPRSKU <= ii < POCET_PAPRSKU + POCET_KOL:
+                        c[ii] += rng.normal(0.0, sc * 2.0 * np.pi)
+                    else:
+                        c[ii] += rng.normal(0.0, sc * span[ii])
+                nova_pop.append(oriz(c))
+
+        # Strukturní křížení elit + občasní čerství jedinci pro udržení diverzity
+        while len(nova_pop) < pop_size:
+            if rng.random() < 0.08:
+                nova_pop.append(
+                    _sample_lehky_rozvor(rng) if rng.random() < 0.5 else nahodny_genom(rng)
+                )
+                continue
+            r1 = elites[int(rng.integers(len(elites)))][0]
+            r2 = elites[int(rng.integers(len(elites)))][0]
+            c = r1.copy()
+            if rng.random() < 0.75:
+                st = int(rng.integers(POCET_PAPRSKU))
+                ln = int(rng.integers(1, POCET_PAPRSKU))
+                for k in range(ln):
+                    c[(st + k) % POCET_PAPRSKU] = r2[(st + k) % POCET_PAPRSKU]
+                u_sl = slice(POCET_PAPRSKU, POCET_PAPRSKU + POCET_KOL)
+                p_sl = slice(POCET_PAPRSKU + POCET_KOL, DELKA_GENOMU)
+                o1, o2 = np.argsort(r1[u_sl]), np.argsort(r2[u_sl])
+                mw = rng.random(POCET_KOL) < 0.5
+                c[u_sl] = np.where(mw, r1[u_sl][o1], r2[u_sl][o2])
+                c[p_sl] = np.where(mw, r1[p_sl][o1], r2[p_sl][o2])
+            sc = float(rng.choice([0.003, 0.018, 0.06, 0.16]))
+            n_m = int(rng.choice([1, 2, 3, 5]))
+            idx_m = rng.choice(DELKA_GENOMU, size=n_m, replace=False)
+            for ii in idx_m:
+                if POCET_PAPRSKU <= ii < POCET_PAPRSKU + POCET_KOL:
+                    c[ii] += rng.normal(0.0, sc * 2.0 * np.pi)
+                else:
+                    c[ii] += rng.normal(0.0, sc * span[ii])
+            nova_pop.append(oriz(c))
+
+        populace = nova_pop[:pop_size]
+
+    return {
+        "metoda": "GA memetický (rychlost + lokální doladění)",
         "generace": historie,
         "konvergence_evals": konv_evals,
         "konvergence_best": konv_best,

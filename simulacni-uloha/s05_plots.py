@@ -6,9 +6,9 @@ def individual_convergence(history, output):
     import matplotlib
     matplotlib.use('Agg')
     import matplotlib.pyplot as plt
-    methods=['Random Search','CEM','CMA-ES']
+    methods = list(dict.fromkeys(r['method'] for r in history))
     ks=sorted({int(r['games_per_candidate']) for r in history})
-    fig,axes=plt.subplots(len(methods),len(ks),figsize=(4.5*len(ks),8.5),sharey=True,squeeze=False)
+    fig,axes=plt.subplots(len(methods),len(ks),figsize=(4.5*len(ks),2.5*len(methods)+1),sharey=True,squeeze=False)
     for i,m in enumerate(methods):
         for j,k in enumerate(ks):
             ax=axes[i,j]

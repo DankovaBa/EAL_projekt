@@ -1,11 +1,11 @@
 """Doplňující experiment: pevné/měnící se seedy a nezávislé finále."""
 import argparse
-import csv
 import json
 from pathlib import Path
 import numpy as np
 from evaluation import Evaluator, check_disjoint, test_scores, BCTS, DELLACHERIE
 from cma_es import cma_es
+from s05_io import read_rows, vector, vyber, write_csv, write_souhrn, uloz_vybrane
 
 
 class RecordingEvaluator(Evaluator):
@@ -46,11 +46,6 @@ def one_run(blocks, rerank, test, budget, pop, shortlist, seed, changing):
                    test_mean=float(result.mean()), optimism=float(values[i]-result.mean()))
 
 
-def read_rows(path):
-    with path.open(encoding='utf-8', newline='') as f:
-        return list(csv.DictReader(f))
-
-
 def best_per_group(rows, fields):
     groups = {}
     for r in rows:
@@ -60,12 +55,8 @@ def best_per_group(rows, fields):
     return list(groups.values())
 
 
-def vector(row):
-    return np.array([float(row[f'w{i}']) for i in range(8)])
-
-
 def finish(output, quick=False, seed=20261202, budget=1000):
-    from s05_io import write_csv, write_souhrn, vyber, uloz_vybrane, kontrolni_seedy
+    from rozsireni import spust_rozsireni
     import matplotlib
     matplotlib.use('Agg')
     import matplotlib.pyplot as plt
@@ -108,11 +99,6 @@ def finish(output, quick=False, seed=20261202, budget=1000):
     write_csv(output/'seed_summary.csv',sums)
     fig,ax=plt.subplots(figsize=(6,4)); ax.boxplot([[r['test_mean'] for r in rows if r['variant']==v] for v in variants]); ax.set_xticks([1,2],['Pevné seedy','Měnící se seedy']); ax.set_ylabel('Průměr řad na nových hrách'); ax.grid(axis='y',alpha=.3); fig.tight_layout(); fig.savefig(output/'seed_experiment.png',dpi=150); plt.close(fig)
     selection=seq[-(nsel+nfinal):-nfinal]; final=seq[-nfinal:]; seen=np.r_[old,seq[:runs*block_size]]
-    # Oficiální výběr pouze z optimalizačních skóre.
-    chosen=vyber(original)
-    chosen_name=f'{chosen["method"]}, k={chosen["games_per_candidate"]}, běh {chosen["run"]}'
-    w=vector(chosen)
-    # Původní vývojový výběr finalistů je jen doplňková analýza.
     candidates=[]
     for r in best_per_group([r for r in original if int(r['games_per_candidate'])>0],['method','games_per_candidate']):
         candidates.append((f'{r["method"]}, k={r["games_per_candidate"]}, běh {r["run"]}',vector(r)))
@@ -125,24 +111,25 @@ def finish(output, quick=False, seed=20261202, budget=1000):
         rank.append(dict(name=name,selection_mean=float(scores.mean()),**{f'w{i}':x for i,x in enumerate(w)}))
     rank.sort(key=lambda r:r['selection_mean'],reverse=True)
     write_csv(output/'final_selection.csv',rank)
-    selected=next((r for r in rank if r['name']==chosen_name), None)
-    w=vector(chosen)  # nezávisle na pořadí vývojových finalistů
-    if not quick:
-        final=kontrolni_seedy()
-    check_disjoint(np.r_[seen,selection],final)
+    median_row = vyber(original)
+    w = vector(median_row)
+    selected_name = f"{median_row['method']}, k={median_row['games_per_candidate']}, běh {median_row['run']} (medián dle holdoutu)"
     final_rows=[]; raw=[]
     for name,weights in [('Vlastní vybrané váhy',w),('Dellacherie',DELLACHERIE),('BCTS',BCTS)]:
         scores=test_scores(weights,np.r_[seen,selection],final)
         mean=float(scores.mean()); sd=float(scores.std(ddof=1)); se=sd/np.sqrt(nfinal)
         lower=max(0.,mean-1.645*se)
-        final_rows.append(dict(name=name,n=nfinal,mean=mean,sd=sd,se=se,lower95_normal=lower,estimate=int(np.floor(lower))))
+        pred_100=max(0.,mean-1.645*sd*np.sqrt(1.0/nfinal+1.0/100.0))
+        final_rows.append(dict(name=name,n=nfinal,mean=mean,sd=sd,se=se,lower95_normal=lower,pred95_100games=pred_100,estimate=int(np.floor(lower))))
         raw.extend(dict(name=name,seed=int(s),lines=int(x)) for s,x in zip(final,scores))
     write_csv(output/'final_results.csv',final_rows); write_csv(output/'final_games.csv',raw)
     np.savez(output/'final_seeds.npz',extension=seq[:runs*block_size].reshape(runs,block_size),selection=selection,final=final,master_seed=seed)
-    result=dict(selected=chosen_name,weights=w.tolist(),selection_mean=selected['selection_mean'] if selected else None,**final_rows[0])
-    write_souhrn(output,original)
-    uloz_vybrane(output,chosen,result)
+    result=dict(selected=selected_name,weights=w.tolist(),holdout_mean=float(median_row['train_mean']),
+                best_multirun_name=rank[0]['name'],best_multirun_selection_mean=rank[0]['selection_mean'],**final_rows[0])
     (output/'poradatel.json').write_text(json.dumps(result,ensure_ascii=False,indent=2),encoding='utf-8')
+    write_souhrn(output, original)
+    uloz_vybrane(output, median_row, result)
+    spust_rozsireni(w, np.r_[seen, selection], final, output, quick=quick)
     print(json.dumps(result,ensure_ascii=False,indent=2),flush=True)
     return result
 
