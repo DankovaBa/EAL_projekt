@@ -20,8 +20,14 @@ def check_disjoint(train_seeds, test_seeds):
         raise ValueError('Testovací seedy se překrývají s optimalizačními.')
 
 
+def cena(x, *args, klic=None, her_na_kandidata=5, **kwargs):
+    """Cena dávky: počet kandidátů krát počet her na kandidáta."""
+    return len(np.atleast_2d(x)) * her_na_kandidata
+
+
 class Evaluator:
-    def __init__(self, seeds, budget=1000):
+    def __init__(self, seeds, budget=1000, sim=None):
+        self.sim = sim
         self.seeds = np.asarray(seeds, dtype=np.int64)
         if self.seeds.ndim != 1 or len(self.seeds) == 0:
             raise ValueError('Je nutná neprázdná jednorozměrná sada seedů.')
@@ -35,20 +41,26 @@ class Evaluator:
         return self.budget - self.used
 
     def evaluate(self, candidates):
-        """Průměr řad každého kandidáta přes společnou sadu seedů."""
+        """Kladné skóre pro stávající maximalizační algoritmy."""
+        return -np.atleast_1d(self(candidates))
+
+    def __call__(self, candidates):
+        """Účelová funkce šablony: záporný průměr řad."""
+        single = np.asarray(candidates).ndim == 1
         candidates = np.atleast_2d(np.asarray(candidates, dtype=float))
         if candidates.ndim != 2 or candidates.shape[1] != 8 or not len(candidates) or not np.isfinite(candidates).all():
             raise ValueError('Očekávám neprázdnou matici konečných vah (N, 8).')
         n, k = len(candidates), len(self.seeds)
-        cost = n * k
+        cost = cena(candidates, her_na_kandidata=k)
         if cost > self.remaining:
             raise ValueError(f'Překročení rozpočtu: potřeba {cost}, zbývá {self.remaining}.')
         weights = np.repeat(candidates, k, axis=0)
         seeds = np.tile(self.seeds, n)
         # Účtujeme každou spuštěnou hru, i když se seed opakuje.
         self.used += cost
-        scores = hraj(weights, seeds)['rady'].reshape(n, k)
-        return scores.mean(axis=1)
+        simulate = hraj if self.sim is None else self.sim.hraj
+        scores = -simulate(weights, seeds)['rady'].reshape(n, k).mean(axis=1)
+        return float(scores[0]) if single else scores
 
 
 def test_scores(weights, train_seeds, test_seeds, batch_size=50):
