@@ -58,7 +58,7 @@ Pro přehledný zápis lineární účelové funkce označíme konstantní souč
   \end{aligned}$$
   Protože $\lambda > 0$ a minimalizujeme, platí v každém optimu $z_{ij} = \max(x_i - x_j, x_j - x_i) = |x_i - x_j|$ (nezápornost $z_{ij} \ge 0$ již plyne ze součtu obou hranových nerovností).
 
-  **Co omezení znamenají pro masku.** Dvě hranové nerovnosti pokrývají oba směry rozdílu mezi sousedními pixely. V černobílé masce tak dvojice se stejnou hodnotou přispěje k energii nulou a dvojice na rozhraní jádra a pozadí přispěje právě $\lambda$. Model tím zvýhodňuje kratší hranici, ale připouští i několik oddělených oblastí. Meze $0 \le x_i \le 1$ dovolují také částečnou příslušnost pixelu. Po přidání přesné plochy například dvě hodnoty $0{,}5$ splní stejnou část součtu jako jeden celý pixel jádra. K vynucení černobílého výsledku s danou plochou slouží podmínka $x_i \in \{0,1\}$ v upraveném modelu.
+  Na zašuměném snímku může být i pixel pozadí stejně jasný jako jádro. Pokud ho označíme za jádro a všechny čtyři sousedy ponecháme v pozadí, vzniknou kolem něj čtyři hrany. Na každé z nich vynutí jedna z prvních dvou nerovností hodnotu $z_{ij}\ge 1$. Při naší volbě $\lambda=0{,}12$ tak izolovaný pixel přidá k ceně hranice $4\lambda=0{,}48$. V masce se ho vyplatí ponechat jen tehdy, když tomu odpovídá úspora na datové ceně.
 
 ---
 
@@ -66,6 +66,7 @@ Pro přehledný zápis lineární účelové funkce označíme konstantní souč
 
 1. **Přesná plocha (LP / MILP):** K základnímu modelu přidáme jedno lineární rovnostní omezení na známou plochu $A$:
    $$\sum_{i \in V} x_i = A.$$
+   Na snímku `sim_3` požadujeme 571 pixelů jádra. LP přiřadí 566 pixelům hodnotu 1 a dalším 13 pixelům v malém horním tělísku hodnotu $5/13$. Součet vyjde přesně 571, ale po zaokrouhlení na nejbližší celé číslo všech 13 šedých pixelů vypadne a zůstane jen 566. Proto při požadavku na černobílou masku řešíme plochu a binární hodnoty pixelů společně.
 2. **Plocha s tolerancí $\pm \tau$ (LP / MILP):** Pro relativní toleranci $\tau = 0{,}05$ ($\pm 5\,\%$, „pár procent“ dle biologa) požadujeme celočíselné meze $A_{\min} = \lceil (1 - \tau) A \rceil$ a $A_{\max} = \lfloor (1 + \tau) A \rfloor$:
    $$A_{\min} \le \sum_{i \in V} x_i \le A_{\max}.$$
 3. **Uživatelské čmáranice (`fg`, `bg` – vlastní experiment):** Pixely označené uživatelem jako jisté jádro ($\text{fg}$) či pozadí ($\text{bg}$) zafixujeme změnou mezí proměnných:
