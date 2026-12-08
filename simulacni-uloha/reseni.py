@@ -4,7 +4,12 @@ import csv
 import sys
 from pathlib import Path
 import numpy as np
-from evaluation import BCTS, DELLACHERIE, Evaluator, check_disjoint, test_scores
+ZDE = Path(__file__).resolve().parent
+sys.path.insert(0, str(ZDE))
+from evaluation import BCTS, DELLACHERIE, Evaluator, check_disjoint, test_scores, cena
+from s05_io import (VYSTUPY, RESENI, ROZPOCET, TOL, nacti_simulator, kontrola,
+                    vyber, uloz, nacti, write_csv, write_souhrn, export_existing)
+import evaluation
 from random_search import random_search
 from cem import cem
 from cma_es import cma_es
@@ -21,11 +26,11 @@ def seed_plan(seed, runs, max_games, test_games):
     return blocks[:, :max_games], blocks[:, max_games:]
 
 
-def write_csv(path, rows):
-    with path.open('w', newline='', encoding='utf-8') as f:
-        writer = csv.DictWriter(f, fieldnames=list(rows[0]))
-        writer.writeheader()
-        writer.writerows(rows)
+def vytvor_ucel(sim, seed, k=5, budget=ROZPOCET, seeds=None):
+    """Nová účelová funkce s vlastním stavem a rozpočtem pro každý běh."""
+    if seeds is None:
+        seeds = seed_plan(seed, 1, k, 1)[0][0]
+    return Evaluator(seeds, budget, sim=sim)
 
 
 def summarize(rows):
@@ -101,7 +106,7 @@ def experiment(budget, games, runs, test_games, seed, output):
             print(f'[{len(rows)}/{total}] běh {i+1}, {name}, k={k}: ladění={score if score=="" else round(score,2)}, test={mean:.2f}',flush=True)
         for k in games:
             for mi,(name,method) in enumerate(METHODS.items()):
-                evaluator=Evaluator(train[i,:k],budget)
+                evaluator=vytvor_ucel(evaluation, seed, k=k, budget=budget, seeds=train[i,:k])
                 rng=np.random.default_rng(np.random.SeedSequence([seed, i, mi, 173]))
                 w,score,h=method(evaluator,rng)
                 history.extend(dict(run=i+1,method=name,games_per_candidate=k,games_used=g,candidate_mean=s,best_mean=b) for g,s,b in h)
@@ -110,7 +115,10 @@ def experiment(budget, games, runs, test_games, seed, output):
         # Ukládáme po každém úplném běhu, aby výsledky nezmizely při přerušení.
         write_csv(output/'runs.csv',rows); write_csv(output/'history.csv',history); write_csv(output/'test_games.csv',raw)
         write_csv(output/'summary.csv',summarize(rows))
+    write_souhrn(output,rows)
     plots(rows,history,games,output)
+    from s05_plots import individual_convergence
+    individual_convergence(history,output)
     return rows
 
 
@@ -130,6 +138,7 @@ def main():
     p.add_argument('--output',type=Path)
     p.add_argument('--quick',action='store_true')
     p.add_argument('--finish-only',action='store_true',help='Použije hotová CSV z hlavního experimentu.')
+    p.add_argument('--integrate-only',action='store_true',help='Doplní soubory šablony ze stávajících výsledků.')
     p.add_argument('--main-only',action='store_true',help='Pouze hlavní experiment (bez finále).')
     args=p.parse_args()
     if args.quick: args.budget,args.games,args.runs,args.test_games=24,[3,6],2,20
@@ -137,6 +146,8 @@ def main():
         p.error('Neplatný rozpočet, počet her, počet běhů nebo seed.')
     games=sorted(set(args.games))
     output=args.output or Path(__file__).parent/('vystupy_quick' if args.quick else 'vystupy')
+    if args.integrate_only:
+        export_existing(output); return
     if not args.finish_only:
         experiment(args.budget,games,args.runs,args.test_games,args.seed,output)
     if not args.main_only:
