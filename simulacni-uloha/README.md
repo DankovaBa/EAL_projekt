@@ -22,6 +22,19 @@ Zkrácený běh ukládá data do `vystupy_quick/` a slouží pouze ke kontrole f
 
 Další možnosti: `--main-only` provede hlavní experiment; `--finish-only` využije existující `runs.csv` a `seeds.npz` a přepočítá doplňkový experiment a finále. `--single` spustí původní vývojový běh. Parametry hlavní části: `--budget 1000 --games 5 10 20 --runs 10 --test-games 200 --seed 2026 --output cesta`. Při pokračování s nestandardním rozpočtem je nutné zadat stejný rozpočet. Pro férové srovnání volte k jako dělitele rozpočtu. Doplňkový experiment vyžaduje minimálně 24 her. Pro již naměřené standardní výsledky je k dispozici `uv run python simulacni-uloha/reseni.py --integrate-only`: doplní `reseni.json` a `souhrn.csv` bez nových simulací. Oba soubory jsou již přiloženy.
 
+### Kontrola úplné reprodukovatelnosti integrační verze
+
+Z kořene repozitáře lze provést úplný přepočet do samostatné složky, aby se nepřepsaly odevzdávané výsledky:
+
+```bash
+uv sync --locked
+uv run pytest simulacni-uloha
+uv run python simulacni-uloha/reseni.py --output kontrolni_vystupy
+```
+
+Nepoužívejte `--quick`, `--finish-only`, `--main-only` ani `--integrate-only`, pokud ověřujete kompletní přepočet od začátku. Po dokončení porovnejte nově vytvořené `runs.csv`, `summary.csv`, `history.csv`, `test_games.csv`, `seed_experiment.csv`, `seed_summary.csv`, `final_selection.csv`, `final_results.csv`, `final_games.csv`, `souhrn.csv`, `reseni.json`, `poradatel.json` a sady seedů s původními výstupy v `simulacni-uloha/vystupy/`. U finálního řešení očekáváme CMA-ES, k=5, běh 6, 1 000 her kontroly, průměr 154,938 a odhad 149. Číselné výsledky musí odpovídat dokumentaci (s přiměřenou tolerancí pro numerické rozdíly); grafy se mohou mírně lišit vykreslením. Výsledky kontroly necommitujte jako další sadu výstupů. Plný přepočet integrační verze zatím nebyl ověřen; dosud byly ověřeny automatické testy, zkrácený běh a přepočet uloženého řešení.
+
+
 ## 1. Úloha a proměnné – účelová funkce
 
 Simulátor `simulator.py` nebyl upraven. Deska má 6 sloupců a 12 řádků, maximálně 500 dílků. Hráč pro každý dílek maximalizuje skóre tahu s = Σ w_i f_i. Rysy jsou výška dopadu, erodované buňky, přechody v řádcích, přechody ve sloupcích, díry, studny, hloubka děr a řádky s dírami (v tomto pořadí).
@@ -221,4 +234,29 @@ V omezeném rozpočtu dosahuje CMA-ES nejvyššího mediánu na nových hrách z
 
 Při rozpočtu 300 her lze spustit např. `uv run python simulacni-uloha/reseni.py --budget 300 --games 5 10 20 --main-only --output simulacni-uloha/vystupy_300`. Počet kandidátů klesne na 60/30/15, proto bude nutné zvážit i velikost populace a kompromis mezi počtem generací a přesností. Výsledky nelze bez měření předpovědět. Pro změnu desky je potřeba předávat nový parametr `sirka` přes vyhodnocení kandidátů i všechny ověřovací fáze, nikoliv měnit dodaný simulátor. Aktuální výsledky platí pouze pro desku 6 × 12.
 
-Při porovnání dvou strategií záleží potřebný počet nových her na rozptylu párových rozdílů a velikosti rozdílu, který chceme rozlišit. Přibližně n ≈ (1,96 × SD(D)/h)² pro požadovanou poloviční šířku oboustranného intervalu h. Čím menší rozdíl chceme rozlišit, tím více her potřebujeme. Obdobnou situaci vidíme ve strojovém učení při výběru modelu podle validační sady a následném hodnocení na nedotčené testovací sadě nebo při volbě parametrů medicínského modelu na vývojových datech a jeho nezávislé validaci.
+### Kolik nových her potřebujeme pro porovnání dvou strategií?
+
+Obě strategie hodnotíme na stejných nových seedech. Pro každý seed spočteme párový rozdíl D_i = R(vlastní, s_i) − R(BCTS, s_i). Pro plánování počtu her použijeme normální aproximaci oboustranného 95% intervalu spolehlivosti. Jeho požadovaná poloviční šířka h je přibližně
+
+h ≈ 1,96 × SD(D)/√n,
+
+odkud po úpravě a zaokrouhlení nahoru dostaneme
+
+n ≈ ⌈(1,96 × SD(D)/h)²⌉.
+
+Z `vystupy/final_games.csv` pro 1 000 společných seedů vychází průměrný rozdíl 4,276 řádku a výběrová směrodatná odchylka párových rozdílů SD(D) = 139,1919 řádku. Současný 95% párový t-interval je přibližně [−4,36; 12,91], takže převaha vlastních vah nad BCTS není statisticky průkazná.
+
+| Požadovaná poloviční šířka h (řádky) | Potřebný počet nových společných seedů n | Celkový počet her obou strategií (2n) |
+|---:|---:|---:|
+| 10 | 745 | 1 490 |
+| 5 | 2 978 | 5 956 |
+| 4,276 | 4 071 | 8 142 |
+| 2 | 18 608 | 37 216 |
+
+Pokud chceme poloviční šířku intervalu přibližně stejnou jako pozorovaný rozdíl 4,276 řádku, potřebujeme n ≈ ⌈(1,96 × 139,1919 / 4,276)²⌉ = 4 071 nových společných seedů, tedy asi 4 100 her na každou strategii. Jde o odhad velikosti celé nové ověřovací sady, nikoliv o 4 071 her navíc k již odehraným 1 000 hrám.
+
+Tento výpočet je plánováním přesnosti intervalu, nikoli zárukou statistické významnosti: skutečný rozdíl průměrů ani budoucí rozptyl neznáme. Pokud by nový naměřený rozdíl zůstal 4,276 řádku, při této šířce by dolní mez byla přibližně nulová. Pro plánování testu s požadovanou statistickou silou by bylo nutné stanovit také minimální relevantní rozdíl a požadovanou sílu. Další hry zde nebyly simulovány; tabulka je pouze odhad z existujících dat. Čím menší rozdíl chceme rozlišit, tím více her potřebujeme.
+
+### Podobné situace v jiných oborech
+
+Obdobnou situaci vidíme ve strojovém učení při výběru modelu podle validační sady a následném hodnocení na nedotčené testovací sadě nebo při volbě parametrů medicínského modelu na vývojových datech a jeho nezávislé validaci.
