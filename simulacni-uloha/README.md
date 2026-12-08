@@ -7,8 +7,7 @@
 Z kořene týmového repozitáře (adresář obsahující `simulacni-uloha/`):
 
 ```bash
-uv add numpy matplotlib
-uv add --dev pytest
+uv sync
 uv run python simulacni-uloha/reseni.py
 ```
 
@@ -21,9 +20,9 @@ uv run pytest simulacni-uloha
 
 Zkrácený běh ukládá data do `vystupy_quick/` a slouží pouze ke kontrole funkčnosti, ne k interpretaci výkonu. Používá rozpočet 24 her, k=3 a 6, 2 opakování a 20 ověřovacích her hlavního experimentu. Doplňková a finální část mají také zmenšené sady.
 
-Další možnosti: `--main-only` provede hlavní experiment; `--finish-only` využije existující `runs.csv` a `seeds.npz` a přepočítá doplňkový experiment a finále. `--single` spustí původní vývojový běh. Parametry hlavní části: `--budget 1000 --games 5 10 20 --runs 10 --test-games 200 --seed 2026 --output cesta`. Při pokračování s nestandardním rozpočtem je nutné zadat stejný rozpočet. Pro férové srovnání volte k jako dělitele rozpočtu. Doplňkový experiment vyžaduje minimálně 24 her.
+Další možnosti: `--main-only` provede hlavní experiment; `--finish-only` využije existující `runs.csv` a `seeds.npz` a přepočítá doplňkový experiment a finále. `--single` spustí původní vývojový běh. Parametry hlavní části: `--budget 1000 --games 5 10 20 --runs 10 --test-games 200 --seed 2026 --output cesta`. Při pokračování s nestandardním rozpočtem je nutné zadat stejný rozpočet. Pro férové srovnání volte k jako dělitele rozpočtu. Doplňkový experiment vyžaduje minimálně 24 her. Pro již naměřené standardní výsledky je k dispozici `uv run python simulacni-uloha/reseni.py --integrate-only`: doplní `reseni.json` a `souhrn.csv` bez nových simulací. Oba soubory jsou již přiloženy.
 
-## 1. Účelová funkce
+## 1. Úloha a proměnné – účelová funkce
 
 Simulátor `simulator.py` nebyl upraven. Deska má 6 sloupců a 12 řádků, maximálně 500 dílků. Hráč pro každý dílek maximalizuje skóre tahu s = Σ w_i f_i. Rysy jsou výška dopadu, erodované buňky, přechody v řádcích, přechody ve sloupcích, díry, studny, hloubka děr a řádky s dírami (v tomto pořadí).
 
@@ -31,7 +30,7 @@ Optimalizujeme J(w) = E[R(w,S)], kde R je počet smazaných řad a S náhodný s
 
 U všech metod hledáme velikosti vah v [0,1] se znaménky (−,+,−,−,−,−,−,−). Jde o naše omezení prostoru podle očekávaného významu rysů, nikoli podmínku zadání. Kladné přenásobení všech vah matematicky zachovává pořadí tahů (s možnou výjimkou numerických shod); prostor tedy obsahuje redundantní směry. Nenormalizujeme vektory, takže některé kandidáty mohou představovat stejnou strategii. Alternativou je normalizace nenulových vektorů. Omezení znamének může vyloučit lepší řešení.
 
-## 2. Optimalizační metody a nastavení
+## 2. Metody a nastavení
 
 | Metoda | Nastavení |
 |---|---|
@@ -55,7 +54,7 @@ Každý optimalizační běh má nejvýše 1 000 her; započítáváme každou s
 
 Každou kombinaci metody a k opakujeme desetkrát, celkem 90 optimalizačních běhů. V každém opakování mají všechny metody stejné optimalizační seedy; menší k používá prefix stejné sady. Všechna řešení v bloku jsou následně ověřena na společných 200 nových hrách. Optimalizační a ověřovací sady se nepřekrývají, různé bloky mají různé seedy. Generátory optimalizátorů mají oddělené seedy podle metody a opakování; pro různé k se použije stejný počáteční stav generátoru dané metody. Jde o deset nezávislých bloků s párovým porovnáním uvnitř bloku, nikoli o 90 navzájem nezávislých pozorování.
 
-Hlavní experiment spotřeboval 90 000 optimalizačních her a 22 000 ověřovacích her (včetně referencí). Ověřovací skóre se při jednotlivých optimalizačních bězích nepoužívá k aktualizaci vah. Později je využito k výběru finalistů, proto je označujeme jako vývojové/validační a finální odhad provádíme na další nezávislé sadě.
+Hlavní experiment spotřeboval 90 000 optimalizačních her a 22 000 ověřovacích her (včetně referencí). Ověřovací skóre se při jednotlivých optimalizačních bězích nepoužívá k aktualizaci vah. V původním vývojovém výběru se využilo k sestavení seznamu finalistů; tento seznam zachováváme pro srovnání. Oficiální pravidlo `vyber` v integrační verzi kontrolní skóre nečte. Finální odhad vychází z další samostatné sady.
 
 ## 4. Výsledky hlavního experimentu
 
@@ -118,6 +117,8 @@ Tabulka udává medián rozdílu optimalizačního a ověřovacího průměru v 
 
 S rostoucím k výrazně klesá nadhodnocení, zatímco mediány na nových hrách se mění málo. Malé k umožní vyzkoušet více kandidátů, ale zvyšuje šum odhadu a riziko výběru kandidáta přizpůsobeného malé pevné sadě her. CEM při k=5 dosáhne mediánu 263,90 při ladění a pouze 125,32 na nových hrách. Zvyšování k omezuje i počet generací, proto nemusí vést k vyšší kvalitě vah. CMA-ES při k=20 má podobný testovací medián jako k=5 (133,05 vs. 133,20), ale nižší SD mezi běhy (12,01 vs. 20,05). Rostoucí křivka nejlepšího skóre při ladění není dokladem zlepšování skutečného výkonu.
 
+![Konvergence všech jednotlivých běhů](vystupy/prubehy_jednotlivych_behu.png)
+
 ## 5. Vlastní experiment: pevné a měnící se seedy
 
 **Otázka:** Zlepší pravidelná změna společných seedů mezi generacemi CMA-ES schopnost generalizace?
@@ -139,7 +140,11 @@ Měnící se seedy snížily pozorovanou SD přibližně o 24,5 % a medián nadh
 
 ## 6. Výběr finálních vah a nezávislá kontrola
 
-Z každé z devíti hlavních konfigurací a dvou doplňkových variant vybereme jednoho kandidáta podle dosavadního vývojového ověřovacího skóre. Všech 11 finalistů hraje 300 nových společných her. Nejlepší z nich (CMA-ES, k=5, běh 6) dosáhl průměru 165,8667 a byl zafixován před finálním testem. Následuje 1 000 dosud nepoužitých her pro vítěze, BCTS a Dellacherie. Finální test nepoužíváme k dalšímu výběru ani ladění.
+**Oficiální výběr podle šablony.** Funkce `vyber` vybírá CMA-ES s k=5 (při jiné sadě k použije nejmenší dostupné k) a z této konfigurace běh s nejvyšším optimalizačním průměrem; při shodě rozhoduje nižší číslo běhu. Nečte `test_mean` ani finální kontrolu. Konfigurace a pravidlo byly zafixovány až při integraci po průzkumných experimentech, nejde o prospektivně stanovenou hypotézu původní studie. Pro další reprodukce je pravidlo pevné. Na uložených datech vybírá běh 6 se skóre 249,20, tedy stejný vektor jako původní vývojový postup.
+
+**Původní vývojová analýza.** Z devíti hlavních konfigurací a dvou doplňkových variant byl podle vývojového ověřovacího skóre vybrán vždy jeden kandidát; 11 finalistů hrálo 300 společných výběrových her. Nejlepší (CMA-ES, k=5, běh 6) dosáhl 165,8667 a byl tehdy zafixován před finálním testem. Výsledky této analýzy jsou zachovány v `final_selection.csv`, ale její pořadí už neovlivňuje oficiální výběr v kódu. Protože oba postupy na uložených datech vybraly stejné váhy, ponecháváme původní 1 000 her pro vítěze, BCTS a Dellacherie. Tyto hry byly při původním výběru dosud nepoužité. Kontrola při integraci je reprodukcí původního finálního ověření, nikoliv dalším nezávislým experimentem.
+
+`kontrola(x, sim)` rekonstruuje pevnou finální sadu z RNG seedu 20261202 a skutečně přehraje simulátor; nepoužívá zapsané skóre. Podle konvence šablony je minimalizovanou hodnotou záporný průměr řad. Záporné hodnoty `ucel` a `kontrola.hodnota` v `reseni.json` tedy odpovídají 249,20 a 154,938 smazaných řad. `souhrn.csv` používá stejnou konvenci a uvádí navíc kladné mediány a kvartily v jednotkách řad. Přípustnost ověřujeme pro osm konečných vah v námi zvolených mezích a znaménkách (reference s jinou škálou se neomezují).
 
 Výsledný vektor (plná přesnost z `poradatel.json`):
 
@@ -175,11 +180,11 @@ Oproti Dellacherie je zlepšení statisticky průkazné, oproti BCTS nikoli. Vý
 | Vývojové ověření hlavní části | 22 000 |
 | Doplňková optimalizace včetně přehodnocení (20 × 1000) | 20 000 |
 | Vývojové ověření doplňkové části (20 × 200) | 4 000 |
-| Dodatečný výběr finalistů (11 × 300) | 3 300 |
+| Vývojová analýza finalistů (11 × 300) | 3 300 |
 | Finální ověření tří strategií (3 × 1000) | 3 000 |
 | **Celkem** | **142 300** |
 
-Každý ze 110 porovnávaných optimalizačních běhů splňuje limit 1 000 her. Dodatečný výběr finalistů používá výsledky již ukončených běhů a má vlastní náklady; nejde o získání finálních vah jediným během s limitem 1 000 her. Vývojové ověření využité k selekci a výběrové hry proto nejsou nezávislým finálním testem. Pokud by pořadatel vyžadoval 1 000 her na celý postup získání jediného vektoru (včetně selekce mezi běhy), tento víceběhový výběr by podmínku nesplňoval. Podle zadání limit platí pro jeden běh, nikoli pro celou experimentální studii. Náklady dřívějšího samostatného vývojového běhu nejsou v tabulce zahrnuty.
+Každý ze 110 porovnávaných optimalizačních běhů splňuje limit 1 000 her. Vývojová analýza finalistů má vlastní náklady, ale nová funkce `vyber` její skóre nepoužívá. Výběr mezi více běhy má samozřejmě větší celkové náklady než jeden běh; limit zadání platí pro jeden běh. Do tabulky nejsou zahrnuty dřívější samostatné vývojové běhy ani opakování simulace při automatických testech.
 
 ## 7. Číslo pro pořadatele
 
@@ -193,22 +198,24 @@ Vybraný kandidát měl při ladění na 5 hrách skóre 249,20, při prvním ov
 
 ## 8. Kontroly, soubory a omezení
 
-Automatické testy (`test_evaluation.py`) kontrolují rozložení vektorových dávek, účtování her, odmítnutí překročeného rozpočtu, odmítnutí překryvu seedů, determinismus simulátoru, reprodukovatelnost metod, znaménka vah, odraz na hranicích, generování výstupů a doplňkový experiment. Test záměrně předává překrývající se sady a příliš drahé vyhodnocení; obojí musí vyvolat výjimku. V ověřené kopii páté etapy prošlo všech 10 testů. Simulátor je bajtově totožný s dodaným souborem.
+Automatické testy (`testy/test_evaluation.py`) kontrolují rozložení vektorových dávek, účtování her, odmítnutí překročeného rozpočtu, odmítnutí překryvu seedů, determinismus simulátoru, reprodukovatelnost metod, znaménka vah, odraz na hranicích, generování výstupů a doplňkový experiment. Test záměrně předává překrývající se sady a příliš drahé vyhodnocení; obojí musí vyvolat výjimku. Pět dalších testů v `testy/test_simulace.py` ověřuje načtení skriptu, skutečný přepočet uloženého řešení, nepřípustné váhy, nezávislost výběru na kontrolním skóre a cenu volání účelové funkce. V integrační kopii prošlo všech 15 testů. Simulátor je bajtově totožný s dodaným souborem.
 
 Kontrola uložených dat potvrdila 90 hlavních a 20 doplňkových optimalizačních běhů po 1 000 hrách. V souborech `seeds.npz` a `final_seeds.npz` je celkem 6 700 různých plánovaných seedů bez překryvu mezi fázemi (některé plánované bloky pevné varianty se nepoužívají). Opakované použití stejného seedu uvnitř fáze je záměrné. Finální data obsahují 1 000 společných seedů pro každou ze tří strategií.
 
-- `reseni.py`: hlavní experiment, souhrny, grafy a spuštění finále.
+- `reseni.py`: hlavní experiment, souhrny, grafy, spuštění finále a rozhraní šablony.
+- `s05_io.py`: přípustnost, kontrola, výběr, ukládání a načítání řešení.
+- `vystupy/reseni.json`, `vystupy/souhrn.csv`: povinné výstupy šablony.
 - `evaluation.py`, `random_search.py`, `cem.py`, `cma_es.py`: vyhodnocení a metody.
-- `finale.py`: doplňkový experiment, selekce finalistů a finální test.
+- `finale.py`: doplňkový experiment, vývojová analýza finalistů a finální test.
 - `single_run.py`: dřívější vývojový experiment.
 - `vystupy/runs.csv`, `summary.csv`, `history.csv`, `test_games.csv`, `seeds.npz`: hlavní experiment, výsledky a reprodukovatelné seedy.
 - `vystupy/seed_experiment.csv`, `seed_summary.csv`: doplňkový experiment.
 - `vystupy/final_selection.csv`, `final_results.csv`, `final_games.csv`, `final_seeds.npz`, `poradatel.json`: finální výběr a ověření.
 - PNG grafy zobrazují mediány, kvartily, vývoj optimalizačního skóre a doplňkový experiment. Boxploty hlavního experimentu shrnují průměry jednotlivých běhů, ne jednotlivé hry.
 
-Změny oproti zadání: neupravovali jsme simulátor ani rozměry desky; zvolili jsme omezení znamének, parametry metod, pevné společné seedy v hlavním experimentu, vlastní experiment se střídáním seedů a samostatnou víceběhovou selekci. Statistická analýza v tomto README je dopočtena z uložených CSV; kód přímo generuje základní statistiky, grafy a jednostranné meze, nikoli samostatné tabulky párových t-intervalů.
+Změny oproti zadání: neupravovali jsme simulátor ani rozměry desky; zvolili jsme omezení znamének, parametry metod, pevné společné seedy v hlavním experimentu, vlastní experiment se střídáním seedů a samostatnou vývojovou analýzu finalistů. Statistická analýza v tomto README je dopočtena z uložených CSV; kód přímo generuje základní statistiky, grafy a jednostranné meze, nikoli samostatné tabulky párových t-intervalů.
 
-## 9. Závěr a otázky k obhajobě
+## 9. Interpretace – závěr a otázky k obhajobě
 
 V omezeném rozpočtu dosahuje CMA-ES nejvyššího mediánu na nových hrách ze zkoumaných optimalizátorů, ale její převaha nad CEM není obecně prokázána. Vyšší počet her na kandidáta snižuje nadhodnocování bez jednoznačného zlepšení testovacího výkonu. Střídání seedů při zachování rozpočtu nepřineslo průkazné zlepšení průměru. Vybrané vlastní váhy mají na nezávislém testu průměr 154,938; konzervativní odhad je 149. Vyšší průměr než BCTS není statisticky průkazný.
 
